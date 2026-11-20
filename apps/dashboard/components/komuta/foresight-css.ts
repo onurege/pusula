@@ -71,7 +71,15 @@ export const FORESIGHT_CSS = `
 .komuta-root .fs-btn:hover { border-color: var(--color-border-strong); color: var(--color-fg); }
 .komuta-root .fs-btn.primary { background: var(--color-accent-soft); color: var(--color-accent); border-color: var(--color-accent); }
 .komuta-root .fs-inner { border-radius: 10px; }
-.komuta-root .fs-combo { display: flex; flex-direction: column; gap: 24px; }
+.komuta-root .fs-combo { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; margin-top: 16px; }
+.komuta-root .fs-col { min-width: 0; overflow-x: auto; }
+.komuta-root .fs-sub2 { display: block; font-size: 12px; font-weight: 400; color: var(--color-muted); margin-top: 2px; }
+.komuta-root .fs-summary { background: var(--color-surface-2); border: 1px solid var(--color-border); border-radius: 10px; padding: 16px; }
+.komuta-root .fs-summary-total { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin: 0; }
+.komuta-root .fs-summary-lead { font-size: 12px; color: var(--color-muted); }
+.komuta-root .fs-summary-num { font-size: 20px; font-weight: 600; color: var(--color-fg); font-variant-numeric: tabular-nums; }
+.komuta-root .fs-summary .fs-parts { margin-top: 12px; }
+.komuta-root .fs-summary .fs-split { margin-top: 12px; background: var(--color-surface); }
 .komuta-root .fs-sec { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--color-fg); }
 .komuta-root .fs-empty { margin: 0; font-size: 13px; color: var(--color-muted); }
 
@@ -80,7 +88,7 @@ export const FORESIGHT_CSS = `
 .komuta-root .fs-crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; margin-bottom: 8px; color: var(--color-muted); }
 .komuta-root .fs-crumbs button { background: none; border: 0; padding: 0; font: inherit; color: var(--color-accent); cursor: pointer; text-decoration: underline; }
 .komuta-root .fs-crumbs [aria-current="page"] { color: var(--color-fg); font-weight: 600; }
-.komuta-root .fs-table { width: 100%; min-width: 520px; border-collapse: collapse; font-size: 13px; }
+.komuta-root .fs-table { width: 100%; min-width: 0; border-collapse: collapse; font-size: 13px; }
 .komuta-root .fs-table th { text-align: left; font-size: 12px; font-weight: 600; color: var(--color-muted); padding: 8px; border-bottom: 1px solid var(--color-border); }
 .komuta-root .fs-table td { padding: 10px 8px; border-bottom: 1px solid var(--color-border); color: var(--color-fg); vertical-align: middle; }
 .komuta-root .fs-table .num { text-align: right; font-variant-numeric: tabular-nums; }
@@ -103,6 +111,7 @@ export const FORESIGHT_CSS = `
 .komuta-root .fs-skel { background: var(--color-surface-2); border-radius: 6px; animation: fs-pulse 1.4s ease-in-out infinite; }
 @keyframes fs-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
 @media (prefers-reduced-motion: reduce) { .komuta-root .fs-skel { animation: none; } }
+@media (max-width: 900px) { .komuta-root .fs-combo, .komuta-root .fs-summary .fs-parts { grid-template-columns: 1fr; } }
 @media (max-width: 760px) {
   .komuta-root .fs-cards, .komuta-root .fs-parts { grid-template-columns: 1fr; }
   .komuta-root .fs-hero, .komuta-root .fs-detail { padding: 16px; }

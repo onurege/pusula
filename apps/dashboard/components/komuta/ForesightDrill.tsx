@@ -25,6 +25,7 @@ import {
   ForesightHero,
   ForesightRegionTable,
   RegionDirective,
+  SplitSummary,
   regionLabelOf,
 } from "@/components/komuta/ForesightDirectives";
 import { displayName } from "@/lib/display-case";
@@ -143,11 +144,16 @@ function RegionDetail({
           {T("foresight.detail.close", "Kapat")}
         </button>
       </header>
+      <SplitSummary
+        T={T} unit={unit} scale={view.scale} horizon={horizon} heading={label}
+        totalQ={row.totalQ} silentQ={row.silentQ} stockQ={row.stockQ}
+        silentCount={plan.silent?.customerCount ?? 0} skuCount={plan.stock?.skuCount ?? 0}
+      />
       <RegionDirective plan={plan} label={label} T={T} unit={unit} locale={locale} horizon={horizon} />
       <div className="fs-drill">
         <Breadcrumb T={T} regionLabel={label} distName={dist?.name ?? null} setDistId={setDistId} />
         {dist ? (
-          <DistDetail snap={snap} dist={dist} T={T} unit={unit} horizon={horizon} />
+          <DistDetail snap={snap} dist={dist} scale={view.scale} T={T} unit={unit} horizon={horizon} />
         ) : (
           <DistTable dists={dists} row={row} scale={view.scale} T={T} unit={unit} horizon={horizon} setDistId={setDistId} />
         )}
@@ -241,10 +247,13 @@ function DistTable({
   );
 }
 
-/** Tek distribütör: sessizleşen müşteriler + tükenecek ürünler, sekmesiz. */
+/** Tek distribütör: özet (hero deseni) + iki liste YAN YANA, her biri özetteki parçasının altında. */
 function DistDetail({
-  snap, dist, T, unit, horizon,
-}: { snap: CockpitForesightSnapshot; dist: DistRiskRow; T: TFn; unit: string; horizon: Horizon }) {
+  snap, dist, scale, T, unit, horizon,
+}: {
+  snap: CockpitForesightSnapshot; dist: DistRiskRow; scale: RiskScale;
+  T: TFn; unit: string; horizon: Horizon;
+}) {
   const sd = snap.silent.dists.find((d) => d.distId === dist.distId);
   const od = snap.stockout.dists.find((d) => d.distId === dist.distId);
   const customers = useMemo(
@@ -256,80 +265,85 @@ function DistDetail({
   const maxC = customers[0]?.monthlyVolume ?? 0;
   const maxS = skus[0]?.lostVolume ?? 0;
   return (
-    <div className="fs-combo">
-      <div>
-        <h4 className="fs-sec">{T("foresight.detail.tab_silent", "Sessizleşen müşteriler ({n})", { n: dist.customerCount })}</h4>
-        {customers.length === 0 ? (
-          <p className="fs-empty">{T("foresight.empty.silent", "Bu distribütörde sessizleşen müşteri yok.")}</p>
-        ) : (
-          <>
+    <>
+      <SplitSummary
+        T={T} unit={unit} scale={scale} horizon={horizon} heading={displayName(dist.name)}
+        totalQ={dist.totalQ} silentQ={dist.silentQ} stockQ={dist.stockQ}
+        silentCount={dist.customerCount} skuCount={dist.skuCount}
+      />
+      <div className="fs-combo">
+        <div className="fs-col">
+          <h4 className="fs-sec">{T("foresight.detail.tab_silent", "Sessizleşen müşteriler ({n})", { n: dist.customerCount })}</h4>
+          {customers.length === 0 ? (
+            <p className="fs-empty">{T("foresight.empty.silent", "Bu distribütörde sessizleşen müşteri yok.")}</p>
+          ) : (
+            <>
+              <table className="fs-table">
+                <thead>
+                  <tr>
+                    <th scope="col">{T("foresight.col.customer", "Müşteri")}</th>
+                    <th scope="col" className="num">{T("foresight.col.silent_days", "Sessiz gün")}</th>
+                    <th scope="col">{T("foresight.col.loss_month", "Kayıp / ay")}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {customers.map((c) => (
+                    <tr key={c.id}>
+                      <td><CustomerLink c={c} T={T} /></td>
+                      <td className="num">{c.sessizGun}</td>
+                      <td><LossBar value={c.monthlyVolume} max={maxC} unit={unit} /></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <p className="fs-foot">
+                {T("foresight.pareto_level", "Bu seviyede {k} müşteri kaybın %80'i", { k: sd?.paretoCount ?? 0 })}
+              </p>
+            </>
+          )}
+        </div>
+        <div className="fs-col">
+          <h4 className="fs-sec">{T("foresight.detail.sec_stock", "Tükenecek ürünler ({s})", { s: dist.skuCount })}</h4>
+          {skus.length === 0 ? (
+            <p className="fs-empty">{T("foresight.empty.stock", "Bu distribütörde 30 gün içinde tükenecek ürün yok.")}</p>
+          ) : (
             <table className="fs-table">
               <thead>
                 <tr>
-                  <th scope="col">{T("foresight.col.customer", "Müşteri")}</th>
-                  <th scope="col" className="num">{T("foresight.col.silent_days", "Sessiz gün")}</th>
-                  <th scope="col">{T("foresight.col.loss_month", "Kayıp / ay")}</th>
-                  <th scope="col" className="num">{T("foresight.col.projection", "{h} ay projeksiyon", { h: horizon })}</th>
+                  <th scope="col">{T("foresight.col.product", "Ürün")}</th>
+                  <th scope="col" className="num">{T("foresight.col.days_left", "Kalan gün")}</th>
+                  <th scope="col">{T("foresight.col.loss_30", "30 günde kayıp")}</th>
                 </tr>
               </thead>
               <tbody>
-                {customers.map((c) => (
-                  <tr key={c.id}>
-                    <td><CustomerLink c={c} T={T} /></td>
-                    <td className="num">{c.sessizGun}</td>
-                    <td><LossBar value={c.monthlyVolume} max={maxC} unit={unit} /></td>
-                    <td className="num">{neg(c.monthlyVolume * horizon)} {unit}</td>
+                {skus.map((s) => (
+                  <tr key={s.skuId}>
+                    <td>
+                      <Link
+                        href={`/v3/stok-tukenme?distId=${dist.distId}`}
+                        className="fs-rowbtn"
+                        title={T("foresight.leaf.stock_hint", "Stok tükenmeyi aç")}
+                      >
+                        {displayName(s.skuName)}
+                      </Link>
+                      <span className="fs-sub2">
+                        {T("foresight.sku.sub", "günde {x} {unit} · devir {d}", {
+                          x: formatCompact(s.forecastDailyVolume),
+                          unit,
+                          d: s.turnoverDays != null ? `${Math.round(s.turnoverDays)} ${dayU}` : "—",
+                        })}
+                      </span>
+                    </td>
+                    <td className="num"><DaysLeft s={s} unit={dayU} /></td>
+                    <td><LossBar value={s.lostVolume} max={maxS} unit={unit} /></td>
                   </tr>
                 ))}
               </tbody>
             </table>
-            <p className="fs-foot">
-              {T("foresight.pareto_level", "Bu seviyede {k} müşteri kaybın %80'i", { k: sd?.paretoCount ?? 0 })}
-            </p>
-          </>
-        )}
+          )}
+        </div>
       </div>
-      <div>
-        <h4 className="fs-sec">{T("foresight.detail.sec_stock", "Tükenecek ürünler ({s})", { s: dist.skuCount })}</h4>
-        {skus.length === 0 ? (
-          <p className="fs-empty">{T("foresight.empty.stock", "Bu distribütörde 30 gün içinde tükenecek ürün yok.")}</p>
-        ) : (
-          <table className="fs-table">
-            <thead>
-              <tr>
-                <th scope="col">{T("foresight.col.product", "Ürün")}</th>
-                <th scope="col" className="num">{T("foresight.col.days_left", "Kalan gün")}</th>
-                <th scope="col" className="num">{T("foresight.col.daily", "Normal günlük satış")}</th>
-                <th scope="col" className="num">{T("foresight.col.turnover", "Devir")}</th>
-                <th scope="col">{T("foresight.col.loss_30", "30 günde kayıp")}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {skus.map((s) => (
-                <tr key={s.skuId}>
-                  <td>
-                    <Link
-                      href={`/v3/stok-tukenme?distId=${dist.distId}`}
-                      className="fs-rowbtn"
-                      title={T("foresight.leaf.stock_hint", "Stok tükenmeyi aç")}
-                    >
-                      {displayName(s.skuName)}
-                      {s.brand && <span className="fs-sub">{displayName(s.brand)}</span>}
-                    </Link>
-                  </td>
-                  <td className="num"><DaysLeft s={s} unit={dayU} /></td>
-                  <td className="num">
-                    {formatCompact(s.forecastDailyVolume)} {T("foresight.per_day", "{unit}/gün", { unit })}
-                  </td>
-                  <td className="num">{s.turnoverDays != null ? `${Math.round(s.turnoverDays)} ${dayU}` : "—"}</td>
-                  <td><LossBar value={s.lostVolume} max={maxS} unit={unit} /></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </div>
-    </div>
+    </>
   );
 }
 
@@ -379,10 +393,12 @@ function LossBar({ value, max, unit }: { value: number; max: number; unit: strin
 function CustomerLink({ c, T }: { c: ForesightSilentCustomer; T: TFn }) {
   const href = c.sehir ? `/v3/harita?sehir=${encodeURIComponent(c.sehir)}` : "/v3/harita";
   return (
+    <>
     <Link href={href} className="fs-rowbtn" title={T("foresight.leaf.map_hint", "Haritada aç")}>
       {displayName(c.unvan)}
-      {c.sehir && <span className="fs-sub">{displayName(c.sehir)}</span>}
     </Link>
+    {c.sehir && <span className="fs-sub2">{displayName(c.sehir)}</span>}
+    </>
   );
 }
 

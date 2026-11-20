@@ -10,6 +10,7 @@ import {
   fmtQ,
   type Horizon,
   type RegionPlan,
+  type RiskScale,
   type RiskView,
   type TFn,
 } from "@/components/komuta/foresight-directive";
@@ -42,6 +43,49 @@ function useCountUp(target: number, restartKey: string): number {
 
 
 type CommonProps = { T: TFn; unit: string; locale: Locale; horizon: Horizon };
+
+/** Hero'daki bölünmüş özet (iki parça yan yana + tek ince oran barı) — detay seviyelerinde de kullanılır. */
+export function SplitSummary({
+  T, unit, scale, totalQ, silentQ, stockQ, silentCount, skuCount, heading, horizon,
+}: {
+  T: TFn; unit: string; scale: RiskScale;
+  totalQ: number; silentQ: number; stockQ: number;
+  silentCount: number; skuCount: number;
+  heading: string; horizon: Horizon;
+}) {
+  const silentPct = totalQ > 0 ? Math.round((silentQ / totalQ) * 100) : 0;
+  const stockPct = totalQ > 0 ? 100 - silentPct : 0;
+  const pct = (n: number) => T("foresight.pct", "%{n}", { n });
+  const part = (cls: "silent" | "stock", label: string, q: number, share: number, sub: string) => (
+    <div className={`fs-part ${cls}`}>
+      <span className="fs-part-label"><span className="fs-dot" aria-hidden="true" />{label}</span>
+      <span className="fs-part-val">
+        {fmtQ(q, scale)} {unit} <span className="fs-part-pct">· {pct(share)}</span>
+      </span>
+      <span className="fs-part-sub">{sub}</span>
+    </div>
+  );
+  return (
+    <div className="fs-summary">
+      <p className="fs-summary-total">
+        <span className="fs-summary-lead">
+          {heading} · {T("foresight.tbl.risk", "Risk ({h} ay)", { h: horizon })}
+        </span>
+        <span className="fs-summary-num">{fmtQ(totalQ, scale)} {unit}</span>
+      </p>
+      <div className="fs-parts">
+        {part("silent", T("foresight.silent.title", "Sessizleşen müşteriler"), silentQ, silentPct,
+          T("foresight.part.customers", "{n} müşteri", { n: silentCount }))}
+        {part("stock", T("foresight.part.stock", "Stok-out (30 gün)"), stockQ, stockPct,
+          T("foresight.tbl.n_products", "{n} ürün", { n: skuCount }))}
+      </div>
+      <div className="fs-split" aria-hidden="true">
+        <span className="fs-split-silent" style={{ width: `${silentPct}%` }} />
+        <span className="fs-split-stock" style={{ width: `${stockPct}%` }} />
+      </div>
+    </div>
+  );
+}
 
 export function ForesightHero({
   snap, view, T, unit, horizon,
