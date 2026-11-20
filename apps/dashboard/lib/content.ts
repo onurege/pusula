@@ -309,6 +309,7 @@ export const ADMIN_SCREENS: AdminScreen[] = [
       { title: "Modüller / Kutular (aç/kapa + ad)", items: [
         panelItem("panel.cockpit.kpistrip", "KPI Şeridi başlığı ({periyot} özet — periyoda göre değişir)"),
         panelItem("panel.cockpit.brief", "AI Yorum (Bu Sabahın Yorumu)"),
+        toggleItem("panel.cockpit.foresight", "Öngörü Bandı (Sessizleşen Müşteri + Stok-out Riski)"),
         toggleItem("panel.cockpit.map", "Bölge Haritası (Türkiye × YoY)"),
         panelItem("panel.cockpit.channelmonthly", "Kanal Mix · Son 12 Ay"),
         panelItem("panel.cockpit.channeltype", "Müşteri Tipi · Son 12 Ay"),

@@ -23,7 +23,16 @@ export function volumeDivisor(): number {
  *   - `<eksaha>`= TBLURUNEKSAHA  LEFT JOIN ON ue.LNGURUNREF=u.LNGKOD AND ue.LNGEKSAHAKODU=26
  */
 export function volumeUnitExpr(detay = "d", urun = "u", eksaha = "ue"): string {
-  return `${detay}.DBLMIKTAR * ISNULL(
+  return `${detay}.DBLMIKTAR * ${volumePerUnitExpr(urun, eksaha)}`;
+}
+
+/**
+ * Ürün başına (tek adet) hacim — `volumeUnitExpr`'in miktar çarpanı olmayan
+ * hâli (SKU başına birim hacim sorguları için). Aynı join sözleşmesi:
+ * `<urun>` = TBLURUN, `<eksaha>` = TBLURUNEKSAHA (LEFT, saha 26).
+ */
+export function volumePerUnitExpr(urun = "u", eksaha = "ue"): string {
+  return `ISNULL(
     TRY_CONVERT(decimal(18,8), ${eksaha}.TXTEKSAHAACIKLAMA),
     ISNULL(${urun}.DBLLITRE, 0) / ${volumeDivisor()}
   )`;

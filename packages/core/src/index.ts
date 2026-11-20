@@ -29,6 +29,7 @@ export * from "./wietnauer-segment.js";
 export * from "./wietnauer-saha.js";
 export * from "./wietnauer-satis.js";
 export * from "./wietnauer-stok.js";
+export * from "./cockpit-foresight.js";
 export * from "./auth.js";
 export * from "./user-perms.js";
 

@@ -85,6 +85,7 @@ export type GenerateReportResponse = {
 function inferCacheTag(path: string): string {
   if (path.startsWith("/api/map")) return "map";
   if (path.startsWith("/api/komuta")) return "komuta";
+  if (path.startsWith("/api/cockpit/foresight")) return "foresight";
   if (path.startsWith("/api/wietnauer")) return "wietnauer";
   if (path.startsWith("/api/reports")) return "reports";
   if (path.startsWith("/api/radars")) return "radar";
@@ -787,6 +788,26 @@ export async function getKomutaSnapshot(
   if (options.periyot) qp.set("periyot", options.periyot);
   const qs = qp.toString() ? `?${qp.toString()}` : "";
   return request<KomutaSnapshot>(`/api/komuta${qs}`);
+}
+
+// -- COCKPIT ÖNGÖRÜ (foresight) ---------------------------------------------
+export type ForesightSilentCustomer = { id: number; unvan: string; sehir: string | null; sessizGun: number; monthlyVolume: number; oncekiCiro: number; distId: number | null };
+export type ForesightSilentDist = { distId: number; distName: string; region: string | null; customerCount: number; monthlyVolumeLoss: number; paretoCount: number; customers: ForesightSilentCustomer[] };
+export type ForesightStockSku = { skuId: number; skuName: string; brand: string | null; daysLeft: number | null; forecastDailyVolume: number; gapDays: number; lostVolume: number; turnoverDays: number | null; confidence: "high" | "medium" | "low" };
+export type ForesightStockDist = { distId: number; distName: string; region: string | null; skuCount: number; lostVolume: number; lowConfidenceCount: number; skus: ForesightStockSku[] };
+export type CockpitForesightSnapshot = {
+  generatedAt: string;
+  volumeUnit: string;
+  horizonDays: 30;
+  silent: { customerCount: number; monthlyVolumeLoss: number; paretoCount: number; dists: ForesightSilentDist[] };
+  stockout: { distCount: number; skuCount: number; lostVolume: number; lowConfidenceShare: number; dists: ForesightStockDist[] };
+};
+
+export async function getCockpitForesight(
+  options: { refresh?: boolean } = {},
+): Promise<CockpitForesightSnapshot> {
+  const qs = options.refresh ? "?refresh=1" : "";
+  return request<CockpitForesightSnapshot>(`/api/cockpit/foresight${qs}`);
 }
 
 // md2 — Cockpit filtre dropdown seçenekleri (Bölge / Kanal / Ürün Grubu).

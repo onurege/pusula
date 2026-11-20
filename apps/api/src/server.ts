@@ -42,6 +42,7 @@ import {
   getWietnauerSahaSnapshot,
   getWietnauerSatisSnapshot,
   getWietnauerStokSnapshot,
+  getCockpitForesight,
   getTenantConfig,
   maskDemoSnapshot,
   getUserPerm,
@@ -1342,6 +1343,34 @@ app.get("/api/komuta", async (c) => {
   }
 });
 
+// Cockpit "öngörü" bandı — sessiz müşteri hacim kaybı + 30g stok-tükenme kaybı.
+// Auth/scope /api/komuta ile aynı; scope'suz veri seti tek cache'ten, scope JS'te.
+app.get("/api/cockpit/foresight", async (c) => {
+  let scope: TenantScope;
+  try {
+    const distIdRaw = c.req.query("distId");
+    const distIdParsed = distIdRaw != null && distIdRaw !== "" ? Number(distIdRaw) : null;
+    const requestedDistId = distIdParsed != null && Number.isFinite(distIdParsed) ? distIdParsed : null;
+    scope = await scopeFromRequest(c, requestedDistId);
+  } catch (err) {
+    if ((err as Error).message === "UNAUTHENTICATED") return c.json({ error: "Oturum gerekli" }, 401);
+    return c.json({ error: (err as Error).message }, 500);
+  }
+  try {
+    const forceRefresh = !DEMO_DATA && c.req.query("refresh") === "1";
+    const snap = await getCockpitForesight({
+      forceRefresh,
+      allowedDistKods: scope.distKods,
+      distId: scopeSingleDistId(scope),
+      allowedCities: scope.cities,
+    });
+    return c.json(maskDemoSnapshot(snap));
+  } catch (err) {
+    console.error("[/api/cockpit/foresight] failed:", err);
+    return c.json({ error: (err as Error).message }, 500);
+  }
+});
+
 // md2 — Cockpit filtre dropdown seçenekleri (Bölge / Kanal). Auth gerekli.
 app.get("/api/komuta/facets", async (c) => {
   try {
@@ -2292,6 +2321,9 @@ async function warmStep(
   }
 }
 
+/** Öngörü warm'ı timeout'u — sessiz-müşteri hacim sorgusu (180g fatura detayı) ölçüme göre. */
+const FORESIGHT_WARM_TIMEOUT_MS = 180_000;
+
 async function refreshAllSnapshots(
   reason: string,
   opts: {
@@ -2360,6 +2392,16 @@ async function refreshAllSnapshots(
           getKomutaSnapshot({ forceRefresh: true, unit, allowedDistKods: scope }),
         );
       }
+      // Cockpit varsayılan periyodu p12 (365g) — yukarıdaki pd30 ısıtması onu
+      // ve AI brief'ini kapsamıyordu. TL her zaman; hacim birimi yalnız
+      // toggle'da görünüyorsa (aksi halde kimse istemez → ucuz kal).
+      const p12Days = periyotToPeriodDays("p12");
+      const p12Units = tenant.volume.showInToggle ? (["tl", "9le"] as const) : (["tl"] as const);
+      for (const unit of p12Units) {
+        await warmStep(tag, `komuta ${unit} p12 [${label}]`, () =>
+          getKomutaSnapshot({ forceRefresh: true, unit, allowedDistKods: scope, periodDays: p12Days }),
+        );
+      }
     }
 
     // 3) V3 snapshot'ları — aynı merkez scope(lar) ile. Bunlar daha önce gece
@@ -2384,6 +2426,11 @@ async function refreshAllSnapshots(
         );
       }
     }
+
+    // 3b) Cockpit öngörü — scope'suz veri seti TEK cache anahtarında; merkez
+    //     scope sayısından bağımsız bir kez ısıtılır. Stok (3) sonrası: stok
+    //     cache'i taze okunur. Sessiz-müşteri hacim sorgusu ağır → geniş timeout.
+    await warmStep(tag, "cockpit foresight [all]", () => getCockpitForesight({ forceRefresh: true }), FORESIGHT_WARM_TIMEOUT_MS);
 
     // 4) Dist scope ısıtma — merkez drilldown ve tek-dist kullanıcıların cache
     //    anahtarı { distId: X }'tir; merkez (null) ısıtma bunları kapsamaz.

@@ -1,4 +1,4 @@
-import { Fragment } from "react";
+import { Fragment, Suspense } from "react";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import type {
@@ -28,6 +28,8 @@ import { CalendarChart } from "@/components/komuta/CalendarChart";
 import { InfoHint } from "@/components/komuta/InfoHint";
 import { TurkeyMapPolygon } from "@/components/komuta/TurkeyMapPolygon";
 import { UnitToggle } from "@/components/komuta/UnitToggle";
+import { ForesightBand, ForesightSkeleton } from "@/components/komuta/ForesightBand";
+import { FORESIGHT_CSS } from "@/components/komuta/foresight-css";
 import { CustomerTypeBrandPanel } from "@/components/komuta/CustomerTypeBrandPanel";
 
 // `force-dynamic` kaldırıldı — searchParams Promise zaten dynamic tetikliyor;
@@ -119,7 +121,7 @@ export default async function KomutaPage({ searchParams }: Props) {
     <>
       {/* Komuta Köprüsü kendi koyu temalı stilini taşır — global navbar bu
           sayfada gizleniyor (components/ui/navbar.tsx). */}
-      <style dangerouslySetInnerHTML={{ __html: KOMUTA_CSS }} />
+      <style dangerouslySetInnerHTML={{ __html: KOMUTA_CSS + FORESIGHT_CSS }} />
       <div className="komuta-root">
         <Header
           generatedAt={snap.generatedAt}
@@ -153,6 +155,13 @@ export default async function KomutaPage({ searchParams }: Props) {
           </div>
         )}
         <KpiStrip kpis={snap.kpis} periyot={periyot} locale={locale} />
+        {/* Öngörü bandı: kendi Suspense sınırında stream edilir — yavaş
+            /api/cockpit/foresight sayfanın geri kalanını bloklamaz. */}
+        {!panelHidden("panel.cockpit.foresight") && (
+          <Suspense fallback={<ForesightSkeleton />}>
+            <ForesightBand locale={locale} refresh={forceRefresh} />
+          </Suspense>
+        )}
         {snap.upcomingEvent && <CalendarBanner event={snap.upcomingEvent} locale={locale} />}
 
         <div className="main-grid">

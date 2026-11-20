@@ -58,6 +58,7 @@ export async function refreshAllData(): Promise<
     //    bilerek tercih etti (eskinin 60-90s'ine kıyasla hâlâ büyük kazanç).
     revalidateTag("map", { expire: 0 });
     revalidateTag("komuta", { expire: 0 });
+    revalidateTag("foresight", { expire: 0 }); // Cockpit Öngörü bandı
     revalidateTag("wietnauer", { expire: 0 }); // tüm V3 ekranları (yönetim/marka/...)
     revalidateTag("reports", { expire: 0 });
     revalidateTag("radar", { expire: 0 });
