@@ -27,7 +27,12 @@ import { AsyncLocalStorage } from "node:async_hooks";
 export type RequestDbContext = {
   /** Login'de seçilen veritabanı kimliği (`TenantConfig.databases[].id`). */
   dbId?: string;
+  /** MSSQL havuz şeridi — "warm" arka plan ısıtmasını kullanıcı isteklerinden
+   *  ayrı, küçük bir havuza yönlendirir (bkz. `db.ts getPool`). */
+  poolLane?: PoolLane;
 };
+
+export type PoolLane = "user" | "warm";
 
 const storage = new AsyncLocalStorage<RequestDbContext>();
 
@@ -37,7 +42,18 @@ const storage = new AsyncLocalStorage<RequestDbContext>();
  * ile çalışır (AsyncLocalStorage async zinciri korur).
  */
 export function runWithDbId<T>(dbId: string | null | undefined, fn: () => T): T {
-  return storage.run({ dbId: dbId ?? undefined }, fn);
+  // Keep the outer pool lane: a warm job that switches DB stays in the warm lane.
+  return storage.run({ ...storage.getStore(), dbId: dbId ?? undefined }, fn);
+}
+
+/** `fn`'i arka plan (warm) havuz şeridinde çalıştırır; dbId korunur. */
+export function runInWarmLane<T>(fn: () => T): T {
+  return storage.run({ ...storage.getStore(), poolLane: "warm" }, fn);
+}
+
+/** Aktif havuz şeridi; bağlam yoksa "user". */
+export function getPoolLane(): PoolLane {
+  return storage.getStore()?.poolLane ?? "user";
 }
 
 /** Aktif isteğin seçili dbId'si; bağlam yoksa `undefined`. */

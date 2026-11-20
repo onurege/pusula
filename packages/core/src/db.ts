@@ -2,7 +2,7 @@ import sql from "mssql";
 import { sqlNow, nowIsOverridden, setNowAnchor } from "./now.js";
 import { getTenantConfig, resolveDatabaseName } from "./tenant/index.js";
 import { getDbConnectionMeta, getDecryptedDbConnectionOverride } from "./tenant/db-connection-config.js";
-import { getActiveDbId } from "./request-context.js";
+import { getActiveDbId, getPoolLane, type PoolLane } from "./request-context.js";
 
 // Havuzlar `${prefix}::${dbId}` anahtarıyla tutulur — çok-DB (login'de DB
 // seçimi) için: aynı prefix altında farklı dbId'ler AYRI havuz alır, böylece
@@ -10,6 +10,33 @@ import { getActiveDbId } from "./request-context.js";
 // istekte kapat-aç yapardı). Tek-DB tenant'larda dbId hep boş → tek anahtar
 // (`${prefix}::`) → bugünkü davranış birebir.
 const pools = new Map<string, sql.ConnectionPool>();
+
+// Connection pool widths. Komuta fans out ~14 queries per snapshot via
+// Promise.all; with the historical max of 4 they queued behind each other and
+// behind the background warm. User requests and the warm job now use separate
+// pools so a multi-hour night/startup warm cannot starve interactive misses.
+// Both are capped by what the DBA allows per login — keep the sum modest.
+function poolMaxFor(lane: PoolLane): number {
+  const raw = lane === "warm" ? process.env.MSSQL_WARM_POOL_MAX : process.env.MSSQL_POOL_MAX;
+  const fallback = lane === "warm" ? 4 : 12;
+  const n = Number.parseInt(raw ?? "", 10);
+  return Number.isFinite(n) && n > 0 ? n : fallback;
+}
+// PERF_LOG_SQL=1 → one JSON line per query on stderr (caller, ms, pool state).
+const PERF_LOG_SQL = process.env.PERF_LOG_SQL === "1";
+
+function perfCaller(): string {
+  // Async frames ("at async fetchKpis (...)") survive the await in runReadOnly.
+  const prev = Error.stackTraceLimit;
+  Error.stackTraceLimit = 30;
+  const frames = (new Error().stack ?? "").split("\n");
+  Error.stackTraceLimit = prev;
+  for (const f of frames) {
+    const m = /at async ([\w$.]+) /.exec(f);
+    if (m?.[1] && m[1] !== "runReadOnly") return m[1];
+  }
+  return "?";
+}
 // Havuzlar hangi tenant/prefix için açıldığını izler — DEĞİŞİNCE (tenant
 // switch) tüm havuzlar kapatılır. Kaynak TİPİ (env/store) izlenmez (bkz.
 // `getPool()` "neden cache-hit yolunda I/O yok"); o karar yalnız cache-miss'te.
@@ -54,7 +81,7 @@ function buildConfigFromEnv(prefix: string): sql.config {
           process.env.NODE_ENV === "production" ? "false" : "true",
         ) === "true",
     },
-    pool: { max: 4, min: 0, idleTimeoutMillis: 30_000 },
+    pool: { max: 12, min: 0, idleTimeoutMillis: 30_000 },
   };
 }
 
@@ -84,7 +111,7 @@ function buildConfigFromOverride(tenantId: string): sql.config {
       encrypt: true,
       trustServerCertificate: process.env.NODE_ENV !== "production",
     },
-    pool: { max: 4, min: 0, idleTimeoutMillis: 30_000 },
+    pool: { max: 12, min: 0, idleTimeoutMillis: 30_000 },
   };
 }
 
@@ -127,7 +154,8 @@ export async function getPool(): Promise<sql.ConnectionPool> {
   // yolunda hiçbir dosya okuması / decrypt YOK (store meta ve resolve yalnız
   // aşağıdaki MISS dalında çalışır — hot-path davranışı birebir korunur).
   const activeDbId = getActiveDbId();
-  const key = `${prefix}::${activeDbId ?? ""}`;
+  const lane = getPoolLane();
+  const key = `${prefix}::${activeDbId ?? ""}::${lane}`;
 
   const existing = pools.get(key);
   if (existing && existing.connected) return existing;
@@ -148,6 +176,7 @@ export async function getPool(): Promise<sql.ConnectionPool> {
   const config = hasStoreOverride ? buildConfigFromOverride(tenant.id) : buildConfigFromEnv(prefix);
   // Çok-DB: bağlantının yalnız `database` alanını override et (sunucu/kimlik AYNI).
   if (activeDatabase) config.database = activeDatabase;
+  config.pool = { ...config.pool, max: poolMaxFor(lane) };
 
   const p = await new sql.ConnectionPool(config).connect();
   pools.set(key, p);
@@ -320,8 +349,23 @@ export async function runReadOnly(
   const batch = `${isolationSql}\n${finalQuery}`;
 
   const started = Date.now();
+  const caller = PERF_LOG_SQL ? perfCaller() : "";
+  const poolBefore = PERF_LOG_SQL ? { borrowed: p.borrowed, pending: p.pending } : null;
   const result = await request.query(batch);
   const durationMs = Date.now() - started;
+  if (PERF_LOG_SQL) {
+    console.error(
+      JSON.stringify({
+        perf: "sql",
+        caller,
+        ms: durationMs,
+        rows: result.recordset?.length ?? 0,
+        borrowedAtStart: poolBefore?.borrowed,
+        pendingAtStart: poolBefore?.pending,
+        t0: started,
+      }),
+    );
+  }
 
   const all = (result.recordset ?? []) as Record<string, unknown>[];
   const truncated = all.length > limit;
