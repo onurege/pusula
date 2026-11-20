@@ -44,44 +44,95 @@ function useCountUp(target: number, restartKey: string): number {
 
 type CommonProps = { T: TFn; unit: string; locale: Locale; horizon: Horizon };
 
-/** Hero'daki bölünmüş özet (iki parça yan yana + tek ince oran barı) — detay seviyelerinde de kullanılır. */
+/** İki parçalı donut — toplam ortada; yaylar arasında küçük boşluk. */
+function Donut({
+  silentQ, stockQ, totalQ, silentPct, scale, unit, label,
+}: {
+  silentQ: number; stockQ: number; totalQ: number; silentPct: number;
+  scale: RiskScale; unit: string; label: string;
+}) {
+  const R = 50;
+  const C = 2 * Math.PI * R;
+  const GAP = 3;
+  const both = silentQ > 0 && stockQ > 0;
+  const sLen = (silentPct / 100) * C;
+  const arc = (cls: string, len: number, offset: number) => (
+    <circle
+      className={cls} cx="66" cy="66" r={R} fill="none" strokeWidth="16"
+      strokeDasharray={`${Math.max(0, len - (both ? GAP : 0))} ${C}`} strokeDashoffset={-offset}
+      transform="rotate(-90 66 66)"
+    />
+  );
+  return (
+    <svg className="fs-donut" viewBox="0 0 132 132" role="img" aria-label={label}>
+      <title>{label}</title>
+      <circle className="track" cx="66" cy="66" r={R} fill="none" strokeWidth="16" />
+      {silentQ > 0 && arc("arc-silent", both ? sLen : C, 0)}
+      {stockQ > 0 && arc("arc-stock", both ? C - sLen : C, both ? sLen : 0)}
+      <text className="fs-donut-num" x="66" y="66" textAnchor="middle">{fmtQ(totalQ, scale)}</text>
+      <text className="fs-donut-unit" x="66" y="82" textAnchor="middle">{unit}</text>
+    </svg>
+  );
+}
+
+/**
+ * KPI kartı + donut — hero, bölge ve distribütör özetlerinin ortak bloğu.
+ * Tüm sayılar çağıranın verdiği GÖRÜNEN (yuvarlanmış) değerlerdir.
+ */
 export function SplitSummary({
-  T, unit, scale, totalQ, silentQ, stockQ, silentCount, skuCount, heading, horizon,
+  T, unit, scale, totalQ, silentQ, stockQ, silentSub, stockSub, lead, tail, shownQ, boxed = true,
 }: {
   T: TFn; unit: string; scale: RiskScale;
   totalQ: number; silentQ: number; stockQ: number;
-  silentCount: number; skuCount: number;
-  heading: string; horizon: Horizon;
+  silentSub: string; stockSub: string;
+  lead: string; tail?: string;
+  /** Hero sayım animasyonu için gösterilen değer (erişilebilir metin her zaman tam değer). */
+  shownQ?: number;
+  boxed?: boolean;
 }) {
   const silentPct = totalQ > 0 ? Math.round((silentQ / totalQ) * 100) : 0;
   const stockPct = totalQ > 0 ? 100 - silentPct : 0;
   const pct = (n: number) => T("foresight.pct", "%{n}", { n });
-  const part = (cls: "silent" | "stock", label: string, q: number, share: number, sub: string) => (
-    <div className={`fs-part ${cls}`}>
-      <span className="fs-part-label"><span className="fs-dot" aria-hidden="true" />{label}</span>
-      <span className="fs-part-val">
-        {fmtQ(q, scale)} {unit} <span className="fs-part-pct">· {pct(share)}</span>
-      </span>
-      <span className="fs-part-sub">{sub}</span>
+  const full = `${fmtQ(totalQ, scale)} ${unit}`;
+  const silentTitle = T("foresight.silent.title", "Sessizleşen müşteriler");
+  const stockTitle = T("foresight.part.stock", "Stok-out (30 gün)");
+  const row = (cls: "silent" | "stock", label: string, q: number, share: number, sub: string) => (
+    <div className={`fs-krow ${cls}`}>
+      <span className="fs-sw" aria-hidden="true" />
+      <div>
+        <span className="fs-krow-label">{label}</span>
+        <div className="fs-krow-val">
+          {fmtQ(q, scale)} {unit} <span className="fs-krow-pct">· {pct(share)} · {sub}</span>
+        </div>
+      </div>
     </div>
   );
+  const donutLabel = `${silentTitle}: ${fmtQ(silentQ, scale)} ${unit} (${pct(silentPct)}); ${stockTitle}: ${fmtQ(stockQ, scale)} ${unit} (${pct(stockPct)})`;
   return (
-    <div className="fs-summary">
-      <p className="fs-summary-total">
-        <span className="fs-summary-lead">
-          {heading} · {T("foresight.tbl.risk", "Risk ({h} ay)", { h: horizon })}
-        </span>
-        <span className="fs-summary-num">{fmtQ(totalQ, scale)} {unit}</span>
-      </p>
-      <div className="fs-parts">
-        {part("silent", T("foresight.silent.title", "Sessizleşen müşteriler"), silentQ, silentPct,
-          T("foresight.part.customers", "{n} müşteri", { n: silentCount }))}
-        {part("stock", T("foresight.part.stock", "Stok-out (30 gün)"), stockQ, stockPct,
-          T("foresight.tbl.n_products", "{n} ürün", { n: skuCount }))}
-      </div>
-      <div className="fs-split" aria-hidden="true">
-        <span className="fs-split-silent" style={{ width: `${silentPct}%` }} />
-        <span className="fs-split-stock" style={{ width: `${stockPct}%` }} />
+    <div className={boxed ? "fs-summary" : undefined}>
+      <div className="fs-kpi">
+        <div className="fs-kpi-card">
+          <p className="fs-kpi-lead">{lead}</p>
+          <p className="fs-kpi-big">
+            <span className="fs-kpi-num">
+              {shownQ == null ? full : (
+                <>
+                  <span className="fs-sr">{full}</span>
+                  <span aria-hidden="true">{fmtQ(shownQ, scale)} {unit}</span>
+                </>
+              )}
+            </span>
+            {tail && <span className="fs-kpi-tail">{tail}</span>}
+          </p>
+          <div className="fs-kpi-rows">
+            {row("silent", silentTitle, silentQ, silentPct, silentSub)}
+            {row("stock", stockTitle, stockQ, stockPct, stockSub)}
+          </div>
+        </div>
+        <Donut
+          silentQ={silentQ} stockQ={stockQ} totalQ={totalQ} silentPct={silentPct}
+          scale={scale} unit={unit} label={donutLabel}
+        />
       </div>
     </div>
   );
@@ -90,48 +141,19 @@ export function SplitSummary({
 export function ForesightHero({
   snap, view, T, unit, horizon,
 }: Omit<CommonProps, "locale"> & { snap: CockpitForesightSnapshot; view: RiskView }) {
-  const { scale, silentQ, stockQ, totalQ, silentPct, stockPct } = view;
-  const shownQ = useCountUp(totalQ, String(horizon));
-  const full = `${fmtQ(totalQ, scale)} ${unit}`;
-  const pct = (n: number) => T("foresight.pct", "%{n}", { n });
-  const part = (label: string, q: number, share: number, sub: string, cls: "silent" | "stock") => (
-    <div className={`fs-part ${cls}`}>
-      <span className="fs-part-label">
-        <span className="fs-dot" aria-hidden="true" />
-        {label}
-      </span>
-      <span className="fs-part-val">
-        {fmtQ(q, scale)} {unit} <span className="fs-part-pct">· {pct(share)}</span>
-      </span>
-      <span className="fs-part-sub">{sub}</span>
-    </div>
-  );
+  const shownQ = useCountUp(view.totalQ, String(horizon));
   return (
     <div className="fs-hero">
-      <p className="fs-hero-lead">{T("foresight.hero.lead", "Bu gidişle önümüzdeki {h} ayda", { h: horizon })}</p>
-      <p className="fs-hero-line">
-        <span className="fs-hero-num">
-          <span className="fs-sr">{full}</span>
-          <span aria-hidden="true">{fmtQ(shownQ, scale)} {unit}</span>
-        </span>
-        <span className="fs-hero-tail">{T("foresight.hero.tail", "hacim risk altında")}</span>
-      </p>
-      <div className="fs-parts">
-        {part(
-          T("foresight.silent.title", "Sessizleşen müşteriler"), silentQ, silentPct,
-          T("foresight.part.customers", "{n} müşteri", { n: snap.silent.customerCount }), "silent",
-        )}
-        {part(
-          T("foresight.part.stock", "Stok-out (30 gün)"), stockQ, stockPct,
-          T("foresight.part.stock_sub", "{s} ürün · {d} distribütör", {
-            s: snap.stockout.skuCount, d: snap.stockout.distCount,
-          }), "stock",
-        )}
-      </div>
-      <div className="fs-split" aria-hidden="true">
-        <span className="fs-split-silent" style={{ width: `${silentPct}%` }} />
-        <span className="fs-split-stock" style={{ width: `${stockPct}%` }} />
-      </div>
+      <SplitSummary
+        T={T} unit={unit} scale={view.scale} boxed={false}
+        totalQ={view.totalQ} silentQ={view.silentQ} stockQ={view.stockQ} shownQ={shownQ}
+        lead={T("foresight.hero.lead", "Bu gidişle önümüzdeki {h} ayda", { h: horizon })}
+        tail={T("foresight.hero.tail", "hacim risk altında")}
+        silentSub={T("foresight.part.customers", "{n} müşteri", { n: snap.silent.customerCount })}
+        stockSub={T("foresight.part.stock_sub", "{s} ürün · {d} distribütör", {
+          s: snap.stockout.skuCount, d: snap.stockout.distCount,
+        })}
+      />
       <p className="fs-hero-caption">
         {T("foresight.hero.caption", "sessizleşme {h} ay + stok-out 30 gün", { h: horizon })}
         {snap.stockout.lowConfidenceShare > 0.3 && (

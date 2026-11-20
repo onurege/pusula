@@ -145,9 +145,12 @@ function RegionDetail({
         </button>
       </header>
       <SplitSummary
-        T={T} unit={unit} scale={view.scale} horizon={horizon} heading={label}
+        T={T} unit={unit} scale={view.scale}
+        lead={T("foresight.summary.lead", "{name} · risk ({h} ay)", { name: label, h: horizon })}
+        tail={T("foresight.hero.tail", "hacim risk altında")}
         totalQ={row.totalQ} silentQ={row.silentQ} stockQ={row.stockQ}
-        silentCount={plan.silent?.customerCount ?? 0} skuCount={plan.stock?.skuCount ?? 0}
+        silentSub={T("foresight.part.customers", "{n} müşteri", { n: plan.silent?.customerCount ?? 0 })}
+        stockSub={T("foresight.tbl.n_products", "{n} ürün", { n: plan.stock?.skuCount ?? 0 })}
       />
       <RegionDirective plan={plan} label={label} T={T} unit={unit} locale={locale} horizon={horizon} />
       <div className="fs-drill">
@@ -267,9 +270,12 @@ function DistDetail({
   return (
     <>
       <SplitSummary
-        T={T} unit={unit} scale={scale} horizon={horizon} heading={displayName(dist.name)}
+        T={T} unit={unit} scale={scale}
+        lead={T("foresight.summary.lead", "{name} · risk ({h} ay)", { name: displayName(dist.name), h: horizon })}
+        tail={T("foresight.hero.tail", "hacim risk altında")}
         totalQ={dist.totalQ} silentQ={dist.silentQ} stockQ={dist.stockQ}
-        silentCount={dist.customerCount} skuCount={dist.skuCount}
+        silentSub={T("foresight.part.customers", "{n} müşteri", { n: dist.customerCount })}
+        stockSub={T("foresight.tbl.n_products", "{n} ürün", { n: dist.skuCount })}
       />
       <div className="fs-combo">
         <div className="fs-col">
@@ -404,6 +410,6 @@ function CustomerLink({ c, T }: { c: ForesightSilentCustomer; T: TFn }) {
 
 function DaysLeft({ s, unit }: { s: ForesightStockSku; unit: string }) {
   if (s.daysLeft == null) return <>—</>;
-  const danger = s.daysLeft <= 7;
-  return <span className={`fs-pill ${danger ? "danger" : "neutral"}`}>{Math.round(s.daysLeft)} {unit}</span>;
+  const tone = s.daysLeft <= 3 ? "danger" : s.daysLeft <= 7 ? "slate" : "neutral";
+  return <span className={`fs-pill ${tone}`}>{Math.round(s.daysLeft)} {unit}</span>;
 }

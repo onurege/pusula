@@ -588,6 +588,7 @@ export const EN: Record<string, string> = {
   "foresight.detail.close": "Close",
   "foresight.detail.tab_silent": "Going-silent customers ({n})",
   "foresight.detail.sec_stock": "Products about to run out ({s})",
+  "foresight.summary.lead": "{name} · risk ({h} mo)",
   "foresight.dist.aria": "Risk by distributor",
   "foresight.sku.sub": "{x} {unit}/day · turnover {d}",
   "foresight.empty.silent": "No going-silent customers at this distributor.",
