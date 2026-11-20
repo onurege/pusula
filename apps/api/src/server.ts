@@ -2427,7 +2427,7 @@ async function refreshAllSnapshotsInLane(
         const r = await refreshKomutaCube();
         cubeReady = true;
         console.log(
-          `${tag} komuta cube: ${r.invoices} fatura, ${r.lines} satır, ${r.fileBytes != null ? Math.round(r.fileBytes / 1048576) : "?"} MB`,
+          `${tag} komuta cube: ${r.invoices} fatura → ${Object.entries(r.rows).map(([t, n]) => `${t}=${n}`).join(" ")}, ürün filtresi ${r.productFilter ? "açık" : "kapalı"}, ${r.fileBytes != null ? Math.round(r.fileBytes / 1048576) : "?"} MB`,
         );
       }, CUBE_WARM_TIMEOUT_MS);
     }
