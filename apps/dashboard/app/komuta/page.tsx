@@ -230,6 +230,7 @@ export default async function KomutaPage({ searchParams }: Props) {
             unit={unit}
             volumeShort={volShort}
             locale={locale}
+            periodLabel={periyotLabel(periyot, locale)}
           />
         )}
 

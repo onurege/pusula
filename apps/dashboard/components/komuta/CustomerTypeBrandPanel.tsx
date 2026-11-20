@@ -1,8 +1,8 @@
 "use client";
 
-import { Fragment } from "react";
+import { Fragment, type CSSProperties } from "react";
 import type { KomutaCustomerTypeBrandSnapshot, ValueUnit } from "@/lib/api";
-import { formatCompact, truncate } from "@/components/komuta/format";
+import { formatCompact } from "@/components/komuta/format";
 import { t as translate, type Locale } from "@/lib/i18n";
 import { displayName } from "@/lib/display-case";
 
@@ -18,6 +18,9 @@ type Metric = "ciro" | "hacim";
  * olmadan çalışır (transform-only, layout thrash yok — sadece metin/renk
  * güncellenir, grid boyutları sabit kalır).
  */
+/** Açıktan koyuya 6 duraklı mavi skala (CSS değişkeni; tema başına ayrı). */
+const CTB_STOPS = 6;
+
 export function CustomerTypeBrandPanel({
   data,
   title,
@@ -25,6 +28,7 @@ export function CustomerTypeBrandPanel({
   unit = "tl",
   volumeShort = "70cl",
   locale = "tr",
+  periodLabel,
 }: {
   data: KomutaCustomerTypeBrandSnapshot;
   title?: string;
@@ -34,6 +38,8 @@ export function CustomerTypeBrandPanel({
   /** Tenant hacim kısaltması (70cl). */
   volumeShort?: string;
   locale?: Locale;
+  /** Seçili periyodun etiketi ("Son 12 ay") — tablo bu pencereyi kullanır. */
+  periodLabel?: string;
 }) {
   const resolvedTitle = title ?? translate(locale, "panel.cockpit.customertypebrand", "Müşteri Grup Kırılımı × Marka");
   // Metrik global birimden gelir — panelin kendi toggle'ı kaldırıldı.
@@ -47,17 +53,40 @@ export function CustomerTypeBrandPanel({
 
   // Küçük veri seti (≤9 tip × ≤9 marka) — memoize etmeye gerek yok, her
   // render'da yeniden hesaplamak ölçülemeyecek kadar ucuz.
-  const totalRow = rows.find((r) => r.isTotal);
-  const grandTotal = totalRow ? rowTotal(totalRow.cells) : 0;
 
-  function bucket(v: number): "empty" | "flat" | "warm" | "hot" | "fire" {
-    if (grandTotal <= 0 || v <= 0) return "empty";
-    const pct = (v / grandTotal) * 100;
-    if (pct < 1) return "flat";
-    if (pct < 3) return "warm";
-    if (pct < 7) return "hot";
-    return "fire";
+  // Tek yönlü (≥0) sürekli skala: konum = sıra (yüzdelik) ile log-büyüklüğün
+  // ortalaması. Sıra, büyük bir hücrenin (Off Trade) skalayı ezmesini engeller;
+  // log-büyüklük 12 ile 80K gibi çok farklı ölçekleri ayrıştırır.
+  const values = rows
+    .filter((r) => !r.isTotal)
+    .flatMap((r) => r.cells.map((c) => c[metric]))
+    .filter((v) => v > 0)
+    .sort((a, b) => a - b);
+  const logLo = values.length ? Math.log(values[0]) : 0;
+  const logHi = values.length ? Math.log(values[values.length - 1]) : 0;
+  function position(v: number): number {
+    const n = values.length;
+    if (n <= 1) return 0.5;
+    let lo = 0;
+    while (lo < n && values[lo] < v) lo++;
+    let hi = lo;
+    while (hi < n && values[hi] === v) hi++;
+    const pct = (lo + hi - 1) / 2 / (n - 1);
+    const mag = logHi > logLo ? (Math.log(v) - logLo) / (logHi - logLo) : 0.5;
+    return (pct + mag) / 2;
   }
+  function cellStyle(v: number): CSSProperties | undefined {
+    if (v <= 0) return undefined;
+    const x = position(v);
+    const pos = x * (CTB_STOPS - 1);
+    const i = Math.min(CTB_STOPS - 2, Math.floor(pos));
+    const f = Math.round((pos - i) * 100);
+    return {
+      background: `color-mix(in oklab, var(--ctb-s${i}) ${100 - f}%, var(--ctb-s${i + 1}))`,
+      color: x >= 0.62 ? "var(--ctb-fg-strong)" : "var(--ctb-fg)",
+    };
+  }
+  const legendStops = Array.from({ length: CTB_STOPS }, (_, i) => `var(--ctb-s${i})`).join(", ");
 
   return (
     <div className="panel ctb-panel">
@@ -79,7 +108,7 @@ export function CustomerTypeBrandPanel({
           <div className="ctb-head">{translate(locale, "komuta.channeltype.filter_label", "Grup Kırılımı")}</div>
           {markalar.map((m) => (
             <div key={m} className="ctb-head" title={m}>
-              {truncate(m, 12)}
+              {displayName(m)}
             </div>
           ))}
           <div className="ctb-head right">{translate(locale, "komuta.ctb.bottom_total", "Dip Toplam")}</div>
@@ -97,7 +126,8 @@ export function CustomerTypeBrandPanel({
                   return (
                     <div
                       key={cell.marka}
-                      className={`ctb-cell ${bucket(v)}${rowCls}`}
+                      className={`ctb-cell${v > 0 ? "" : " empty"}${rowCls}`}
+                      style={row.isTotal ? undefined : cellStyle(v)}
                       title={`${displayName(row.musteriTipi)} × ${displayName(cell.marka)}\n${translate(locale, "komuta.metric.ciro", "Ciro")}: ${formatCompact(cell.ciro)} ₺\n${translate(locale, "komuta.metric.hacim", "Hacim")}: ${formatCompact(cell.hacim)} ${volumeShort}`}
                     >
                       {v > 0 ? formatCompact(v) : ""}
@@ -113,12 +143,21 @@ export function CustomerTypeBrandPanel({
         </div>
       )}
 
+      {hasData && values.length > 0 && (
+        <div className="ctb-legend" aria-hidden="true">
+          <span>{formatCompact(values[0])}</span>
+          <span className="ctb-legend-grad" style={{ background: `linear-gradient(90deg, ${legendStops})` }} />
+          <span>{formatCompact(values[values.length - 1])}</span>
+          <span className="ctb-legend-unit">{unitLabel}</span>
+        </div>
+      )}
+
       <div className="ctb-hint">
         {translate(
           locale,
-          "komuta.ctb.hint",
-          "Son 30g · Top 8 marka (ciroya göre) + \"Diğer\" · birim: {unit} · dip satır tüm müşteri tiplerinin toplamı.",
-          { unit: unitLabel },
+          "komuta.ctb.hint2",
+          "{period} · Top 8 marka (ciroya göre) + \"Diğer\" · birim: {unit} · dip satır tüm müşteri tiplerinin toplamı.",
+          { unit: unitLabel, period: periodLabel ?? translate(locale, "komuta.ctb.period_default", "Seçili periyot") },
         )}
       </div>
 
@@ -220,13 +259,28 @@ export function CustomerTypeBrandPanel({
           font-size: 11.5px;
           border-bottom: 1px solid var(--color-border);
         }
-        /* Pay yoğunluğu — tek yönlü mavi (accent) gradient (komuta heatmap'in
-           bipolar kırmızı/yeşil paletinden farklı çünkü metrik tek yönlü ≥0). */
+        .ctb-panel {
+          --ctb-s0: #EEF4FA; --ctb-s1: #CFE1F1; --ctb-s2: #9CC3E3; --ctb-s3: #5F9DCF; --ctb-s4: #2F76B4; --ctb-s5: #154D85;
+          --ctb-fg: #1F2A30; --ctb-fg-strong: #FFFFFF;
+        }
+        :global(:root[data-theme="dark"]) .ctb-panel {
+          --ctb-s0: #1E2631; --ctb-s1: #203449; --ctb-s2: #244A6B; --ctb-s3: #2C6391; --ctb-s4: #3A80B8; --ctb-s5: #5BA2DA;
+          --ctb-fg: #E6ECF2; --ctb-fg-strong: #FFFFFF;
+        }
         .ctb-grid .ctb-cell.empty { color: var(--color-muted-2, #a8a29e); }
-        .ctb-grid .ctb-cell.flat { background: rgba(99, 102, 241, 0.08); color: var(--color-fg); }
-        .ctb-grid .ctb-cell.warm { background: rgba(99, 102, 241, 0.2); color: #312e81; }
-        .ctb-grid .ctb-cell.hot { background: rgba(99, 102, 241, 0.42); color: #ffffff; }
-        .ctb-grid .ctb-cell.fire { background: rgba(79, 70, 229, 0.72); color: #ffffff; }
+        .ctb-grid .ctb-rowtotal { color: var(--color-fg); }
+        .ctb-legend {
+          display: flex;
+          align-items: center;
+          justify-content: flex-end;
+          gap: 8px;
+          font-size: 11px;
+          font-weight: 600;
+          font-variant-numeric: tabular-nums;
+          color: var(--color-muted);
+        }
+        .ctb-legend-grad { width: 200px; height: 10px; border-radius: 5px; }
+        .ctb-legend-unit { font-weight: 400; }
 
         .ctb-grid .ctb-region.ctb-total-row,
         .ctb-grid .ctb-rowtotal.ctb-total-row {
@@ -237,13 +291,9 @@ export function CustomerTypeBrandPanel({
         .ctb-grid .ctb-cell.ctb-total-row {
           border-top: 1px solid var(--color-border-strong, var(--color-border));
           background: var(--color-surface-2);
+          color: var(--color-fg);
           font-weight: 700;
         }
-
-        :root[data-theme="dark"] .ctb-grid .ctb-cell.flat { background: rgba(129, 140, 248, 0.12); }
-        :root[data-theme="dark"] .ctb-grid .ctb-cell.warm { background: rgba(129, 140, 248, 0.25); color: #e0e7ff; }
-        :root[data-theme="dark"] .ctb-grid .ctb-cell.hot { background: rgba(99, 102, 241, 0.55); color: #ffffff; }
-        :root[data-theme="dark"] .ctb-grid .ctb-cell.fire { background: rgba(67, 56, 202, 0.85); color: #ffffff; }
 
         .ctb-hint {
           font-size: 10.5px;
