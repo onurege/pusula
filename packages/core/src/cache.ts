@@ -13,18 +13,19 @@ export type CacheEntry<T> = {
   durationMs: number | null;
 };
 
-/** Read a cached value. Returns null if no entry exists. */
+/** Read a cached value. Returns null if no entry exists or it has expired. */
 export function cachedRead<T>(domain: string, key: string): CacheEntry<T> | null {
   const db = getLocalDb(DEFAULT_REPO_ROOT);
   const row = db
     .prepare(
-      `SELECT payload, generated_at AS generatedAt, duration_ms AS durationMs
+      `SELECT payload, generated_at AS generatedAt, duration_ms AS durationMs, expires_at AS expiresAt
        FROM cache_entries WHERE domain = ? AND key = ?`,
     )
     .get(domain, key) as
-    | { payload: string; generatedAt: string; durationMs: number | null }
+    | { payload: string; generatedAt: string; durationMs: number | null; expiresAt: string | null }
     | undefined;
   if (!row) return null;
+  if (row.expiresAt && Date.parse(row.expiresAt) <= Date.now()) return null;
   try {
     return {
       payload: JSON.parse(row.payload) as T,
@@ -38,27 +39,34 @@ export function cachedRead<T>(domain: string, key: string): CacheEntry<T> | null
   }
 }
 
-/** Write a value to the cache, upserting on (domain, key). */
+/**
+ * Write a value to the cache, upserting on (domain, key). `ttlMs` omitted or
+ * null → permanent entry (refreshed only by forceRefresh / manual clear).
+ */
 export function cachedWrite<T>(
   domain: string,
   key: string,
   payload: T,
   durationMs?: number,
+  ttlMs?: number | null,
 ): void {
   const db = getLocalDb(DEFAULT_REPO_ROOT);
+  const now = Date.now();
   db.prepare(
-    `INSERT INTO cache_entries (domain, key, payload, generated_at, duration_ms)
-     VALUES (?, ?, ?, ?, ?)
+    `INSERT INTO cache_entries (domain, key, payload, generated_at, duration_ms, expires_at)
+     VALUES (?, ?, ?, ?, ?, ?)
      ON CONFLICT(domain, key) DO UPDATE SET
        payload      = excluded.payload,
        generated_at = excluded.generated_at,
-       duration_ms  = excluded.duration_ms`,
+       duration_ms  = excluded.duration_ms,
+       expires_at   = excluded.expires_at`,
   ).run(
     domain,
     key,
     JSON.stringify(payload),
-    new Date().toISOString(),
+    new Date(now).toISOString(),
     durationMs ?? null,
+    ttlMs != null ? new Date(now + ttlMs).toISOString() : null,
   );
 }
 
@@ -82,16 +90,33 @@ export function cachedClear(domain?: string, key?: string): number {
   return db.prepare(`DELETE FROM cache_entries`).run().changes;
 }
 
+export type WithCacheOptions<T> = {
+  forceRefresh?: boolean;
+  /**
+   * Per-value lifetime: return null for a permanent entry, a number of ms for a
+   * short-lived one (e.g. a snapshot where some fetchers failed), or 0 to not
+   * persist the value at all.
+   */
+  ttlMsFor?: (value: T) => number | null;
+};
+
+type LoadResult<T> = { value: T; generatedAt: string; durationMs: number };
+const inflight = new Map<string, Promise<LoadResult<unknown>>>();
+
 /**
  * Convenience wrapper: read-through with auto-populate. If forceRefresh is
  * true, skips the read and writes a fresh value. Returns both the value and
  * an `age` flag so callers can show "cached" vs "fresh" indicators.
+ *
+ * Single-flight: concurrent misses for the same (domain, key) share one loader
+ * run instead of each firing the full MSSQL fan-out. A forced refresh joins an
+ * in-flight load too — that load is already fresh.
  */
 export async function withCache<T>(
   domain: string,
   key: string,
   loader: () => Promise<T>,
-  options: { forceRefresh?: boolean } = {},
+  options: WithCacheOptions<T> = {},
 ): Promise<{ value: T; cached: boolean; generatedAt: string; durationMs: number | null }> {
   if (!options.forceRefresh) {
     const hit = cachedRead<T>(domain, key);
@@ -104,16 +129,27 @@ export async function withCache<T>(
       };
     }
   }
-  const startedAt = Date.now();
-  const value = await loader();
-  const durationMs = Date.now() - startedAt;
-  cachedWrite(domain, key, value, durationMs);
-  return {
-    value,
-    cached: false,
-    generatedAt: new Date().toISOString(),
-    durationMs,
-  };
+  const flightKey = `${domain}\u0000${key}`;
+  const pending = inflight.get(flightKey) as Promise<LoadResult<T>> | undefined;
+  if (pending) {
+    const shared = await pending;
+    return { ...shared, cached: false };
+  }
+  const run = (async (): Promise<LoadResult<T>> => {
+    const startedAt = Date.now();
+    const value = await loader();
+    const durationMs = Date.now() - startedAt;
+    const ttlMs = options.ttlMsFor ? options.ttlMsFor(value) : null;
+    if (ttlMs !== 0) cachedWrite(domain, key, value, durationMs, ttlMs);
+    return { value, generatedAt: new Date().toISOString(), durationMs };
+  })();
+  inflight.set(flightKey, run);
+  try {
+    const result = await run;
+    return { ...result, cached: false };
+  } finally {
+    inflight.delete(flightKey);
+  }
 }
 
 /** Build a stable cache key from an object — sorted JSON. */
