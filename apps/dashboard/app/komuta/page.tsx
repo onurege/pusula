@@ -1322,37 +1322,64 @@ function MatrixPanel({
 
 // -- HEATMAP -----------------------------------------------------------------
 
-const HEAT_CAPS = [10, 20, 25, 30, 40, 50, 75, 100];
-
 /** "+%12" / "−%16" — işaret yüzde işaretinden önce. */
 const signedPct = (p: number, digits: number) => `${p < 0 ? "−" : "+"}%${Math.abs(p).toFixed(digits)}`;
 
-/** Skala ucu: |YoY| değerlerinin 90. yüzdeliği, yuvarlak bir sayıya yukarı yuvarlanır (10–100). */
-function heatCap(values: number[]): number {
-  const abs = values.map((v) => Math.abs(v)).sort((a, b) => a - b);
-  if (abs.length === 0) return HEAT_CAPS[0];
-  const p90 = abs[Math.min(abs.length - 1, Math.floor(abs.length * 0.9))];
-  return HEAT_CAPS.find((c) => c >= p90) ?? HEAT_CAPS[HEAT_CAPS.length - 1];
+function median(values: number[]): number {
+  const s = [...values].sort((a, b) => a - b);
+  if (s.length === 0) return 0;
+  const m = s.length >> 1;
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 }
 
+type HeatAnomaly = { expected: number | null; level: 0 | 1 | 2 | 3; dir: -1 | 1 };
+
 /**
- * 9 basamaklı ıraksak ısı sınıfı (ColorBrewer RdBu): düşüş kırmızı, artış mavi,
- * sıfır çevresi nötr. Basamak sınırları skala ucunun (cap) oranları.
+ * Beklenenden sapma (Tukey median polish): her hücrenin beklenen YoY'u =
+ * bölgesinin genel eğilimi + ürün grubunun genel eğilimi. Enflasyon gibi
+ * tüm tabloya ortak etkiler kendiliğinden düşer; geriye yalnız o bölge × grup
+ * kesişimine özgü sapma kalır. Sapma, sapmaların sağlam yayılımına (1.4826 × MAD)
+ * bölünür; 1.5σ / 2.5σ / 3.5σ eşikleri 1–3 basamak anomali verir.
  */
-const HEAT_STEPS = [0.05, 0.25, 0.5, 0.8];
-function heatClass(p: number | null, cap: number): string {
-  if (p == null) return "hm-na";
-  const t = Math.abs(p) / cap;
-  const level = HEAT_STEPS.filter((s) => t >= s).length;
-  if (level === 0) return "hm-0";
-  return `hm-${p < 0 ? "n" : "p"}${level}`;
+function heatAnomalies(rows: KomutaHeatmapRow[]): HeatAnomaly[][] {
+  const resid = rows.map((r) => r.cells.map((c) => c.yoyPct));
+  const nCols = resid[0]?.length ?? 0;
+  const present = (vs: Array<number | null>) => vs.filter((v): v is number => v != null);
+  for (let it = 0; it < 4; it++) {
+    for (const r of resid) {
+      const m = median(present(r));
+      r.forEach((v, i) => (r[i] = v == null ? null : v - m));
+    }
+    for (let c = 0; c < nCols; c++) {
+      const m = median(present(resid.map((r) => r[c])));
+      resid.forEach((r) => (r[c] = r[c] == null ? null : r[c]! - m));
+    }
+  }
+  const all = present(resid.flat());
+  const sigma = Math.max(1.4826 * median(all.map(Math.abs)), 3);
+  return rows.map((row, ri) =>
+    row.cells.map((cell, ci) => {
+      const d = resid[ri][ci];
+      if (cell.yoyPct == null || d == null) return { expected: null, level: 0, dir: 1 };
+      const z = Math.abs(d) / sigma;
+      const level = (z >= 3.5 ? 3 : z >= 2.5 ? 2 : z >= 1.5 ? 1 : 0) as HeatAnomaly["level"];
+      return { expected: cell.yoyPct - d, level, dir: d < 0 ? -1 : 1 };
+    }),
+  );
+}
+
+/** Anomali basamağı → RdBu sınıfı; en soluk ton atlanır ki işaretli hücre net seçilsin. */
+function anomalyClass(a: HeatAnomaly, hasValue: boolean): string {
+  if (!hasValue) return "hm-na";
+  if (a.level === 0) return "hm-0";
+  return `hm-${a.dir < 0 ? "n" : "p"}${a.level + 1}`;
 }
 
 function HeatmapPanel({ heatmap, locale }: { heatmap: KomutaHeatmapRow[]; locale: Locale }) {
   if (panelHidden("panel.cockpit.heatmap")) return null;
   if (heatmap.length === 0) return null;
   const grupHeaders = heatmap[0]?.cells.map((c) => c.grup) ?? [];
-  const cap = heatCap(heatmap.flatMap((r) => r.cells.map((c) => c.yoyPct).filter((v): v is number => v != null)));
+  const anomalies = heatAnomalies(heatmap);
   return (
     <div className="panel heatmap-panel">
       <div className="panel-header">
@@ -1375,19 +1402,26 @@ function HeatmapPanel({ heatmap, locale }: { heatmap: KomutaHeatmapRow[]; locale
               ),
               translate(
                 locale,
-                "komuta.hint.heatmap.note2",
-                "yoyPct = (son − önceki)/önceki × 100; bucket sınıfı (fire/hot/warm/flat/cool/cold) Komuta CSS palette'i",
+                "komuta.hint.heatmap.note2b",
+                "Sayı: geçen yılın aynı 30 gününe göre değişim. Renk: hücrenin, bölgesinin ve ürün grubunun genel eğiliminden beklenen değere göre sapması (median polish); enflasyon gibi ortak etkiler renge yansımaz",
               ),
               translate(
                 locale,
-                "komuta.hint.heatmap.note3",
-                "Sadece kırmızı (cool/cold) hücreler tıklanabilir → Finans Agentı modal",
+                "komuta.hint.heatmap.note3b",
+                "Beklenenden geride kalan (kırmızı) hücreler tıklanabilir → Finans Agentı",
               ),
             ]}
           />
         </div>
         <div className="panel-meta">{translate(locale, "komuta.heatmap.meta", "Son 30g vs Geçen yıl aynı 30g")}</div>
       </div>
+      <p className="hm-sub">
+        {translate(
+          locale,
+          "komuta.heatmap.sub",
+          "Renkli hücreler anomali: bölgenin ve ürün grubunun genel gidişine göre beklenenden belirgin iyi (mavi) ya da kötü (kırmızı). Gri = beklenen aralıkta.",
+        )}
+      </p>
       <div
         className="heatmap-grid"
         style={{
@@ -1397,11 +1431,11 @@ function HeatmapPanel({ heatmap, locale }: { heatmap: KomutaHeatmapRow[]; locale
       >
         <div className="h-head">{translate(locale, "komuta.filter.region", "Bölge")}</div>
         {grupHeaders.map((g) => (
-          <div key={g} className="h-head" title={g}>{truncate(g, 12)}</div>
+          <div key={g} className="h-head" title={g}>{displayName(g)}</div>
         ))}
         <div className="h-head right">{translate(locale, "komuta.heatmap.col_region_avg", "Bölge Ort.")}</div>
 
-        {heatmap.map((row) => (
+        {heatmap.map((row, ri) => (
           <Fragment key={row.bolge}>
             <div className="h-region">
               {displayName(row.bolge)}{" "}
@@ -1410,26 +1444,41 @@ function HeatmapPanel({ heatmap, locale }: { heatmap: KomutaHeatmapRow[]; locale
               </span>
             </div>
             {row.cells.map((cell, i) => {
-              // Demo journey: sadece kırmızı (anomali) hücreler finans
-              // analizini tetikler. Pozitif veya nötr hücrelere tıklama
-              // hayal kırıklığı yaratmasın.
-              const isAnomaly =
-                (cell.bucket === "cool" || cell.bucket === "cold") &&
-                cell.yoyPct != null;
+              const a = anomalies[ri][i];
+              const hasValue = cell.yoyPct != null;
+              // Beklenenden belirgin geride kalan hücre finans analizini açar.
+              const isAnomaly = hasValue && a.level > 0 && a.dir < 0;
+              const gap = hasValue && a.expected != null ? cell.yoyPct! - a.expected : null;
+              const detail =
+                gap == null
+                  ? undefined
+                  : translate(locale, "komuta.heatmap.cell_tip", "{region} × {group}: geçen yıla göre {actual} · beklenen {expected} · {gap} puan {side}", {
+                      region: displayName(row.bolge),
+                      group: displayName(cell.grup),
+                      actual: signedPct(cell.yoyPct!, 0),
+                      expected: signedPct(a.expected!, 0),
+                      gap: Math.abs(gap).toFixed(0),
+                      side: gap < 0
+                        ? translate(locale, "komuta.heatmap.behind", "geride")
+                        : translate(locale, "komuta.heatmap.ahead", "önde"),
+                    });
+              const cta = isAnomaly
+                ? translate(locale, "komuta.heatmap.cell_cta", "{region} × {group} — finans analizini aç", {
+                    region: row.bolge,
+                    group: cell.grup,
+                  })
+                : undefined;
               return (
                 <div
                   key={i}
-                  className={`h-cell ${heatClass(cell.yoyPct, cap)}${isAnomaly ? " h-cell-clickable" : ""}`}
+                  className={`h-cell ${anomalyClass(a, hasValue)}${isAnomaly ? " h-cell-clickable" : ""}`}
+                  title={[detail, cta].filter(Boolean).join("\n") || undefined}
                   {...(isAnomaly
                     ? {
                         "data-finance-region": row.bolge,
                         "data-finance-product-group": cell.grup,
                         role: "button",
                         tabIndex: 0,
-                        title: translate(locale, "komuta.heatmap.cell_cta", "{region} × {group} — finans analizini aç", {
-                          region: row.bolge,
-                          group: cell.grup,
-                        }),
                       }
                     : {})}
                 >
@@ -1437,22 +1486,20 @@ function HeatmapPanel({ heatmap, locale }: { heatmap: KomutaHeatmapRow[]; locale
                 </div>
               );
             })}
-            <div className={`h-avg ${heatClass(row.rowAvgPct, cap)}`}>
+            <div className="h-avg hm-0">
               {row.rowAvgPct == null ? "—" : signedPct(row.rowAvgPct, 1)}
             </div>
           </Fragment>
         ))}
       </div>
       <div className="hm-legend" aria-hidden="true">
-        <span>{translate(locale, "komuta.heatmap.legend_down", "Düşüş")}</span>
-        <span className="hm-legend-end">−%{cap}</span>
+        <span>{translate(locale, "komuta.heatmap.legend_behind", "Beklenenden geride")}</span>
         <span className="hm-legend-bar">
-          {["hm-n4", "hm-n3", "hm-n2", "hm-n1", "hm-0", "hm-p1", "hm-p2", "hm-p3", "hm-p4"].map((c) => (
+          {["hm-n4", "hm-n3", "hm-n2", "hm-0", "hm-p2", "hm-p3", "hm-p4"].map((c) => (
             <i key={c} className={c} />
           ))}
         </span>
-        <span className="hm-legend-end">+%{cap}</span>
-        <span>{translate(locale, "komuta.heatmap.legend_up", "Artış")}</span>
+        <span>{translate(locale, "komuta.heatmap.legend_ahead", "Beklenenden iyi")}</span>
       </div>
     </div>
   );
@@ -2304,6 +2351,8 @@ const KOMUTA_CSS = `
 .komuta-root .heatmap-grid .h-cell.hm-p3, .komuta-root .heatmap-grid .h-avg.hm-p3 { background: var(--hm-p3); color: var(--hm-fg-strong); }
 .komuta-root .heatmap-grid .h-cell.hm-p4, .komuta-root .heatmap-grid .h-avg.hm-p4 { background: var(--hm-p4); color: var(--hm-fg-strong); }
 .komuta-root .heatmap-grid .h-cell[class*="hm-"] { font-weight: 500; }
+.komuta-root .hm-sub { margin: -4px 0 12px; font-size: 12px; color: var(--color-fg-2, var(--color-muted)); }
+.komuta-root .heatmap-grid > .h-head { overflow-wrap: anywhere; line-height: 1.25; }
 .komuta-root .hm-legend { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 10px; font-size: 11px; color: var(--color-muted); }
 .komuta-root .hm-legend-end { font-variant-numeric: tabular-nums; font-weight: 600; }
 .komuta-root .hm-legend-bar { display: flex; gap: 2px; }
