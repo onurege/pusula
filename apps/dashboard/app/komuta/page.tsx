@@ -1322,10 +1322,37 @@ function MatrixPanel({
 
 // -- HEATMAP -----------------------------------------------------------------
 
+const HEAT_CAPS = [10, 20, 25, 30, 40, 50, 75, 100];
+
+/** "+%12" / "−%16" — işaret yüzde işaretinden önce. */
+const signedPct = (p: number, digits: number) => `${p < 0 ? "−" : "+"}%${Math.abs(p).toFixed(digits)}`;
+
+/** Skala ucu: |YoY| değerlerinin 90. yüzdeliği, yuvarlak bir sayıya yukarı yuvarlanır (10–100). */
+function heatCap(values: number[]): number {
+  const abs = values.map((v) => Math.abs(v)).sort((a, b) => a - b);
+  if (abs.length === 0) return HEAT_CAPS[0];
+  const p90 = abs[Math.min(abs.length - 1, Math.floor(abs.length * 0.9))];
+  return HEAT_CAPS.find((c) => c >= p90) ?? HEAT_CAPS[HEAT_CAPS.length - 1];
+}
+
+/**
+ * 9 basamaklı ıraksak ısı sınıfı (ColorBrewer RdBu): düşüş kırmızı, artış mavi,
+ * sıfır çevresi nötr. Basamak sınırları skala ucunun (cap) oranları.
+ */
+const HEAT_STEPS = [0.05, 0.25, 0.5, 0.8];
+function heatClass(p: number | null, cap: number): string {
+  if (p == null) return "hm-na";
+  const t = Math.abs(p) / cap;
+  const level = HEAT_STEPS.filter((s) => t >= s).length;
+  if (level === 0) return "hm-0";
+  return `hm-${p < 0 ? "n" : "p"}${level}`;
+}
+
 function HeatmapPanel({ heatmap, locale }: { heatmap: KomutaHeatmapRow[]; locale: Locale }) {
   if (panelHidden("panel.cockpit.heatmap")) return null;
   if (heatmap.length === 0) return null;
   const grupHeaders = heatmap[0]?.cells.map((c) => c.grup) ?? [];
+  const cap = heatCap(heatmap.flatMap((r) => r.cells.map((c) => c.yoyPct).filter((v): v is number => v != null)));
   return (
     <div className="panel heatmap-panel">
       <div className="panel-header">
@@ -1392,7 +1419,7 @@ function HeatmapPanel({ heatmap, locale }: { heatmap: KomutaHeatmapRow[]; locale
               return (
                 <div
                   key={i}
-                  className={`h-cell ${cell.bucket}${isAnomaly ? " h-cell-clickable" : ""}`}
+                  className={`h-cell ${heatClass(cell.yoyPct, cap)}${isAnomaly ? " h-cell-clickable" : ""}`}
                   {...(isAnomaly
                     ? {
                         "data-finance-region": row.bolge,
@@ -1406,15 +1433,26 @@ function HeatmapPanel({ heatmap, locale }: { heatmap: KomutaHeatmapRow[]; locale
                       }
                     : {})}
                 >
-                  {cell.yoyPct == null ? "—" : `${cell.yoyPct >= 0 ? "+" : ""}%${cell.yoyPct.toFixed(0)}`}
+                  {cell.yoyPct == null ? "—" : signedPct(cell.yoyPct, 0)}
                 </div>
               );
             })}
-            <div className="h-avg" style={row.rowAvgPct != null && row.rowAvgPct < 0 ? { color: "#dc2626" } : undefined}>
-              {row.rowAvgPct == null ? "—" : `${row.rowAvgPct >= 0 ? "+" : ""}%${row.rowAvgPct.toFixed(1)}`}
+            <div className={`h-avg ${heatClass(row.rowAvgPct, cap)}`}>
+              {row.rowAvgPct == null ? "—" : signedPct(row.rowAvgPct, 1)}
             </div>
           </Fragment>
         ))}
+      </div>
+      <div className="hm-legend" aria-hidden="true">
+        <span>{translate(locale, "komuta.heatmap.legend_down", "Düşüş")}</span>
+        <span className="hm-legend-end">−%{cap}</span>
+        <span className="hm-legend-bar">
+          {["hm-n4", "hm-n3", "hm-n2", "hm-n1", "hm-0", "hm-p1", "hm-p2", "hm-p3", "hm-p4"].map((c) => (
+            <i key={c} className={c} />
+          ))}
+        </span>
+        <span className="hm-legend-end">+%{cap}</span>
+        <span>{translate(locale, "komuta.heatmap.legend_up", "Artış")}</span>
       </div>
     </div>
   );
@@ -2253,6 +2291,24 @@ const KOMUTA_CSS = `
 
 /* HEATMAP */
 .komuta-root .heatmap-panel { padding: 16px; margin-bottom: 14px; }
+.komuta-root { --hm-n4: #B2182B; --hm-n3: #D6604D; --hm-n2: #F4A582; --hm-n1: #FDDBC7; --hm-0: #F4F4F2; --hm-p1: #D1E5F0; --hm-p2: #92C5DE; --hm-p3: #4393C3; --hm-p4: #2166AC; --hm-fg: #1F2A30; --hm-fg-strong: #FFFFFF; }
+:root[data-theme="dark"] .komuta-root { --hm-n4: #B5524A; --hm-n3: #8E3F39; --hm-n2: #66302D; --hm-n1: #432726; --hm-0: #262B32; --hm-p1: #1F3344; --hm-p2: #234B68; --hm-p3: #2C6A93; --hm-p4: #3A86B8; --hm-fg: #E6EBF0; --hm-fg-strong: #FFFFFF; }
+.komuta-root .heatmap-grid .h-cell.hm-na { background: transparent; color: var(--color-muted); }
+.komuta-root .heatmap-grid .h-cell.hm-0, .komuta-root .heatmap-grid .h-avg.hm-0 { background: var(--hm-0); color: var(--hm-fg); }
+.komuta-root .heatmap-grid .h-cell.hm-n1, .komuta-root .heatmap-grid .h-avg.hm-n1 { background: var(--hm-n1); color: var(--hm-fg); }
+.komuta-root .heatmap-grid .h-cell.hm-n2, .komuta-root .heatmap-grid .h-avg.hm-n2 { background: var(--hm-n2); color: var(--hm-fg); }
+.komuta-root .heatmap-grid .h-cell.hm-n3, .komuta-root .heatmap-grid .h-avg.hm-n3 { background: var(--hm-n3); color: var(--hm-fg-strong); }
+.komuta-root .heatmap-grid .h-cell.hm-n4, .komuta-root .heatmap-grid .h-avg.hm-n4 { background: var(--hm-n4); color: var(--hm-fg-strong); }
+.komuta-root .heatmap-grid .h-cell.hm-p1, .komuta-root .heatmap-grid .h-avg.hm-p1 { background: var(--hm-p1); color: var(--hm-fg); }
+.komuta-root .heatmap-grid .h-cell.hm-p2, .komuta-root .heatmap-grid .h-avg.hm-p2 { background: var(--hm-p2); color: var(--hm-fg); }
+.komuta-root .heatmap-grid .h-cell.hm-p3, .komuta-root .heatmap-grid .h-avg.hm-p3 { background: var(--hm-p3); color: var(--hm-fg-strong); }
+.komuta-root .heatmap-grid .h-cell.hm-p4, .komuta-root .heatmap-grid .h-avg.hm-p4 { background: var(--hm-p4); color: var(--hm-fg-strong); }
+.komuta-root .heatmap-grid .h-cell[class*="hm-"] { font-weight: 500; }
+.komuta-root .hm-legend { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 10px; font-size: 11px; color: var(--color-muted); }
+.komuta-root .hm-legend-end { font-variant-numeric: tabular-nums; font-weight: 600; }
+.komuta-root .hm-legend-bar { display: flex; gap: 2px; }
+.komuta-root .hm-legend-bar i { width: 18px; height: 10px; border-radius: 2px; }
+.komuta-root .hm-legend-bar i.hm-0 { background: var(--hm-0); } .komuta-root .hm-legend-bar i.hm-n1 { background: var(--hm-n1); } .komuta-root .hm-legend-bar i.hm-n2 { background: var(--hm-n2); } .komuta-root .hm-legend-bar i.hm-n3 { background: var(--hm-n3); } .komuta-root .hm-legend-bar i.hm-n4 { background: var(--hm-n4); } .komuta-root .hm-legend-bar i.hm-p1 { background: var(--hm-p1); } .komuta-root .hm-legend-bar i.hm-p2 { background: var(--hm-p2); } .komuta-root .hm-legend-bar i.hm-p3 { background: var(--hm-p3); } .komuta-root .hm-legend-bar i.hm-p4 { background: var(--hm-p4); }
 .komuta-root .heatmap-grid { display: grid; gap: 4px; font-size: 11px; }
 .komuta-root .heatmap-grid > .h-head { display: flex; align-items: center; justify-content: center; text-align: center; padding: 6px 4px; font-size: 10px; color: #78716c; font-weight: 600; border-bottom: 1px solid #d6d3d1; min-height: 32px; }
 .komuta-root .heatmap-grid .h-region { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 6px 6px; min-height: 48px; color: #1c1917; font-weight: 600; font-size: 10.5px; border-bottom: 1px solid #e7e5e4; gap: 2px; overflow: hidden; }
@@ -2430,9 +2486,9 @@ const KOMUTA_CSS = `
   color: var(--color-muted) !important;
   border-bottom-color: var(--color-border-strong) !important;
 }
-:root[data-theme="dark"] .komuta-root .heatmap-grid .h-avg {
-  background: var(--color-surface-2) !important;
-  color: var(--color-accent) !important;
+:root[data-theme="dark"] .komuta-root .heatmap-grid .h-avg.hm-na {
+  background: var(--color-surface-2);
+  color: var(--color-accent);
   border-bottom-color: var(--color-border) !important;
 }
 :root[data-theme="dark"] .komuta-root .heatmap-grid .h-region,

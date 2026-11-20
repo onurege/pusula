@@ -439,6 +439,8 @@ export const EN: Record<string, string> = {
   "komuta.heatmap.col_region_avg": "Region Avg.",
   "komuta.heatmap.dist_count": "{n} distributors",
   "komuta.heatmap.meta": "Last 30d vs Last Year Same 30d",
+  "komuta.heatmap.legend_down": "Decline",
+  "komuta.heatmap.legend_up": "Growth",
   "komuta.hint.dists.base": "SUM(DBLNETTUTAR) per distributor + COUNT invoices",
   "komuta.hint.dists.note1": "Filter: f.BYTTUR=0, f.BYTDURUM=0, d.BYTDURUM=0",
   "komuta.hint.dists.note2": "Region label (TBLDISTEKGRUP.TXTAD) shown in the list row",

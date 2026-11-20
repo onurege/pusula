@@ -468,16 +468,15 @@ export function ChannelMixChart({
   );
 }
 
-/** Komuta page'deki formatCompact ile aynı davranış — sadece bu component
- *  için yerel kopya (page tsx'ten import problematik server/client sınırı).
- *  EN'de "B" (bin/thousand) İngilizce'de "billion" ile karışacağı için
- *  locale'e göre farklı kısaltma seti kullanılır (K/M/Bn). */
+/** Cockpit'in geri kalanıyla aynı kısaltma seti: K (bin) / M (milyon) /
+ *  Mr (milyar; EN'de Bn). Yerel kopya — page tsx'ten import server/client
+ *  sınırında sorunlu. */
 function formatCompact(n: number, locale: Locale = "tr"): string {
   if (typeof n !== "number" || isNaN(n)) return "—";
   const intl = locale === "en" ? "en-US" : "tr-TR";
   const suffixBillion = locale === "en" ? "Bn" : "Mr";
-  const suffixMillion = locale === "en" ? "M" : "Mn";
-  const suffixThousand = locale === "en" ? "K" : "B";
+  const suffixMillion = "M";
+  const suffixThousand = "K";
   if (Math.abs(n) >= 1_000_000_000)
     return (n / 1_000_000_000).toLocaleString(intl, { maximumFractionDigits: 2 }) + " " + suffixBillion;
   if (Math.abs(n) >= 1_000_000)
