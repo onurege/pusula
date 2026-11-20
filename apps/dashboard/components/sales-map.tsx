@@ -598,9 +598,9 @@ export default function SalesMap({
         "text-field": "{point_count_abbreviated}",
         "text-size": 12,
         // demotiles.maplibre.org/font only ships "Open Sans Regular",
-        // "Open Sans Semibold" and "Noto Sans Regular". Anything else
+        // "Open Sans Bold" and "Noto Sans Regular". Anything else
         // would 404 and the cluster count would silently disappear.
-        "text-font": ["Open Sans Semibold"],
+        "text-font": ["Open Sans Bold"],
       },
       paint: { "text-color": COLOR_LABEL },
     });
@@ -969,7 +969,7 @@ export default function SalesMap({
             ["to-string", ["get", "musteriSayisi"]],
           ],
           "text-size": 15,
-          "text-font": ["Open Sans Semibold"],
+          "text-font": ["Open Sans Bold"],
           "text-anchor": "center",
           "text-allow-overlap": true,
           "text-ignore-placement": true,
@@ -1220,7 +1220,7 @@ export default function SalesMap({
         layout: {
           "text-field": ["get", "name"],
           "text-size": 13,
-          "text-font": ["Open Sans Semibold"],
+          "text-font": ["Open Sans Bold"],
           "text-anchor": "center",
           "text-letter-spacing": 0.05,
           // Centroid'ler il başına tek olduğu için overlap olmaz; emin olmak
@@ -1528,7 +1528,7 @@ export default function SalesMap({
         layout: {
           "text-field": ["concat", ["get", "name"], "\n", ["get", "sub"]],
           "text-size": 12,
-          "text-font": ["Open Sans Semibold"],
+          "text-font": ["Open Sans Bold"],
           "text-anchor": "center",
           "text-letter-spacing": 0.04,
           "text-allow-overlap": false,

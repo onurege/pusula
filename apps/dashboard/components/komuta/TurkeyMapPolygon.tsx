@@ -210,7 +210,7 @@ export function TurkeyMapPolygon({ regions, basePath, locale = "tr" }: Props) {
             layout: {
               "text-field": ["concat", ["get", "region"], "\n", ["get", "deltaLabel"]],
               "text-size": 12,
-              "text-font": ["Open Sans Semibold"],
+              "text-font": ["Open Sans Bold"],
               "text-allow-overlap": true,
               "text-ignore-placement": true,
               "text-anchor": "center",
