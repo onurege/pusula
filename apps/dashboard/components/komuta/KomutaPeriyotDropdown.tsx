@@ -17,6 +17,7 @@ import { t as translate, type Locale } from "@/lib/i18n";
 // `./periyot-options`'ı import eder.
 import { PERIYOT_KEYS } from "./periyot-options";
 import { trackInteraction } from "@/lib/telemetry";
+import { PendingBar } from "@/components/ui/pending-bar";
 
 export function KomutaPeriyotDropdown({ periyot, locale = "tr" }: { periyot: string; locale?: Locale }) {
   const router = useRouter();
@@ -40,6 +41,7 @@ export function KomutaPeriyotDropdown({ periyot, locale = "tr" }: { periyot: str
 
   return (
     <label className={`kf-chip${isNonDefault ? " on" : ""}`}>
+      <PendingBar active={isPending} />
       <span className="kf-lbl">{label}</span>
       <select
         value={cur}

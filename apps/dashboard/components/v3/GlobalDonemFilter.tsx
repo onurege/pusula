@@ -5,6 +5,7 @@ import { useState, useTransition } from "react";
 import { useLocale } from "@/components/locale/LocaleProvider";
 import { t } from "@/lib/i18n";
 import { trackInteraction } from "@/lib/telemetry";
+import { PendingBar } from "@/components/ui/pending-bar";
 
 /**
  * md2 — Global Dönem Filtresi (ortak, tüm V3 ekranlarında aynı).
@@ -82,6 +83,7 @@ export function GlobalDonemFilter() {
 
   return (
     <div className="donem-filter">
+      <PendingBar active={isPending} />
       <span className="lbl">{t(locale, "donem.label", "Dönem")}</span>
       <div className="chips">
         {PRESETS.map((pr) => (

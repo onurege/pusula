@@ -5,6 +5,7 @@ import { useTransition } from "react";
 import type { KomutaFacets } from "@/lib/api";
 import { t as translate, type Locale } from "@/lib/i18n";
 import { displayName } from "@/lib/display-case";
+import { PendingBar } from "@/components/ui/pending-bar";
 
 /**
  * md2 — Cockpit global filtre dropdown'ları: Bölge + Kanal. Seçim URL'e
@@ -40,6 +41,7 @@ export function KomutaFilterDropdowns({
 
   return (
     <>
+      <PendingBar active={isPending} />
       <label className={`kf-chip${bolge ? " on" : ""}`}>
         <span className="kf-lbl">{translate(locale, "komuta.filter.region", "Bölge")}</span>
         <select

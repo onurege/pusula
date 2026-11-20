@@ -6,6 +6,7 @@ import { Filter, Loader2, Search, X } from "lucide-react";
 import type { MapCustomer, MapFacets, VisitOrderRiskTier } from "@/lib/api";
 import { t as translate, localizeVolumeUnit, type Locale } from "@/lib/i18n";
 import { useTenant } from "@/components/tenant-provider";
+import { PendingBar } from "@/components/ui/pending-bar";
 
 type Props = {
   facets: MapFacets;
@@ -165,6 +166,7 @@ export function MapFilters({ facets, customers, count, basePath = "/map", locale
 
   return (
     <aside className="w-72 shrink-0 border-r border-border bg-surface/60 backdrop-blur p-4 space-y-5 overflow-y-auto">
+      <PendingBar active={isPending} />
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-1.5 text-[10px] text-muted font-semibold">
           <Filter size={11} />
