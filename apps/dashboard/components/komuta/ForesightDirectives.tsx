@@ -6,8 +6,10 @@ import type { Locale } from "@/lib/i18n";
 import {
   NO_REGION,
   buildDirectiveLines,
+  expectedVolume,
   buildPlainText,
   fmtQ,
+  toQ,
   type Horizon,
   type RegionPlan,
   type RiskScale,
@@ -75,12 +77,59 @@ function Donut({
   );
 }
 
+const pct1 = (n: number) => (Math.round(n * 10) / 10).toFixed(1);
+
+/** "Toplam hacme oranı": GÖRÜNEN risk ÷ beklenen hacim; toplam % = parçaların % toplamı. */
+function RatioPanel({
+  T, unit, scale, silentQ, stockQ, expectedQ, sub,
+}: {
+  T: TFn; unit: string; scale: RiskScale;
+  silentQ: number; stockQ: number; expectedQ: number; sub: string;
+}) {
+  const label = T("foresight.ratio.label", "Toplam hacme oranı");
+  const pctT = (v: string) => T("foresight.pct", "%{n}", { n: v });
+  const ok = expectedQ > 0;
+  const a = ok ? Math.round((silentQ / expectedQ) * 1000) / 10 : 0;
+  const b = ok ? Math.round((stockQ / expectedQ) * 1000) / 10 : 0;
+  const total = Math.round((a + b) * 10) / 10;
+  const w = (x: number) => Math.min(100, Math.max(0, x));
+  const wa = w(a);
+  const wb = Math.min(w(b), 100 - wa);
+  return (
+    <div className="fs-ratio">
+      <p className="fs-kpi-lead">{label}</p>
+      <p className="fs-ratio-big">{ok ? pctT(pct1(total)) : "—"}</p>
+      <p className="fs-ratio-sub">{sub}</p>
+      {ok && (
+        <>
+          <div
+            className="fs-meter" role="img"
+            aria-label={`${label}: ${pctT(pct1(total))}`}
+          >
+            <span className="fs-meter-silent" style={{ width: `${wa}%` }} />
+            <span className="fs-meter-stock" style={{ width: `${wb}%` }} />
+          </div>
+          <p className="fs-ratio-exp">
+            {T("foresight.ratio.expected", "Beklenen hacim: {x} {unit}", { x: fmtQ(expectedQ, scale), unit })}
+          </p>
+          <p className="fs-ratio-parts">
+            <span className="silent">{T("foresight.hero.chip.silent", "Sessizleşme")} {pctT(pct1(a))}</span>
+            {" · "}
+            <span className="stock">{T("foresight.hero.chip.stock", "Stok-out")} {pctT(pct1(b))}</span>
+          </p>
+        </>
+      )}
+    </div>
+  );
+}
+
 /**
  * KPI kartı + donut — hero, bölge ve distribütör özetlerinin ortak bloğu.
  * Tüm sayılar çağıranın verdiği GÖRÜNEN (yuvarlanmış) değerlerdir.
  */
 export function SplitSummary({
   T, unit, scale, totalQ, silentQ, stockQ, silentSub, stockSub, lead, tail, shownQ, boxed = true,
+  expected, ratioSub,
 }: {
   T: TFn; unit: string; scale: RiskScale;
   totalQ: number; silentQ: number; stockQ: number;
@@ -89,6 +138,9 @@ export function SplitSummary({
   /** Hero sayım animasyonu için gösterilen değer (erişilebilir metin her zaman tam değer). */
   shownQ?: number;
   boxed?: boolean;
+  /** Beklenen hacim (ham, ufuk uygulanmış); 0 → oran gösterilmez. */
+  expected: number;
+  ratioSub: string;
 }) {
   const silentPct = totalQ > 0 ? Math.round((silentQ / totalQ) * 100) : 0;
   const stockPct = totalQ > 0 ? 100 - silentPct : 0;
@@ -110,6 +162,7 @@ export function SplitSummary({
   const donutLabel = `${silentTitle}: ${fmtQ(silentQ, scale)} ${unit} (${pct(silentPct)}); ${stockTitle}: ${fmtQ(stockQ, scale)} ${unit} (${pct(stockPct)})`;
   return (
     <div className={boxed ? "fs-summary" : undefined}>
+      <div className="fs-split">
       <div className="fs-kpi">
         <div className="fs-kpi-card">
           <p className="fs-kpi-lead">{lead}</p>
@@ -134,6 +187,11 @@ export function SplitSummary({
           scale={scale} unit={unit} label={donutLabel}
         />
       </div>
+      <RatioPanel
+        T={T} unit={unit} scale={scale} silentQ={silentQ} stockQ={stockQ}
+        expectedQ={toQ(expected, scale)} sub={ratioSub}
+      />
+      </div>
     </div>
   );
 }
@@ -149,6 +207,8 @@ export function ForesightHero({
         totalQ={view.totalQ} silentQ={view.silentQ} stockQ={view.stockQ} shownQ={shownQ}
         lead={T("foresight.hero.lead", "Bu gidişle önümüzdeki {h} ayda", { h: horizon })}
         tail={T("foresight.hero.tail", "hacim risk altında")}
+        expected={expectedVolume(snap, horizon)}
+        ratioSub={T("foresight.ratio.sub_hero", "önümüzdeki {h} ayın beklenen hacminin", { h: horizon })}
         silentSub={T("foresight.part.customers", "{n} müşteri", { n: snap.silent.customerCount })}
         stockSub={T("foresight.part.stock_sub", "{s} ürün · {d} distribütör", {
           s: snap.stockout.skuCount, d: snap.stockout.distCount,
@@ -258,7 +318,7 @@ export function ForesightRegionTable({
         <thead>
           <tr>
             <th scope="col">{T("foresight.col.region", "Bölge")}</th>
-            <th scope="col" className="num">{T("foresight.tbl.risk", "Risk ({h} ay)", { h: horizon })}</th>
+            <th scope="col" className="num">{T("foresight.tbl.risk", "Hacim kaybı riski ({h} ay)", { h: horizon })}</th>
             <th scope="col" className="num">{T("foresight.hero.chip.silent", "Sessizleşme")}</th>
             <th scope="col" className="num">{T("foresight.hero.chip.stock", "Stok-out")}</th>
             <th scope="col">{T("foresight.tbl.priority", "Öncelik")}</th>

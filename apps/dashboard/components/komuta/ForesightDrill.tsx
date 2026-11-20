@@ -11,6 +11,7 @@ import { formatCompact } from "@/components/komuta/format";
 import { t as translate, type Locale } from "@/lib/i18n";
 import {
   buildDistRows,
+  expectedVolume,
   buildRiskView,
   fmtQ,
   paretoCount,
@@ -146,9 +147,11 @@ function RegionDetail({
       </header>
       <SplitSummary
         T={T} unit={unit} scale={view.scale}
-        lead={T("foresight.summary.lead", "{name} · risk ({h} ay)", { name: label, h: horizon })}
+        lead={T("foresight.summary.lead", "{name} · hacim kaybı riski ({h} ay)", { name: label, h: horizon })}
         tail={T("foresight.hero.tail", "hacim risk altında")}
         totalQ={row.totalQ} silentQ={row.silentQ} stockQ={row.stockQ}
+        expected={expectedVolume(snap, horizon, { regionKey: plan.key })}
+        ratioSub={T("foresight.ratio.sub_region", "{name} bölge hacminin, önümüzdeki {h} ay", { name: label, h: horizon })}
         silentSub={T("foresight.part.customers", "{n} müşteri", { n: plan.silent?.customerCount ?? 0 })}
         stockSub={T("foresight.tbl.n_products", "{n} ürün", { n: plan.stock?.skuCount ?? 0 })}
       />
@@ -185,7 +188,7 @@ function DistTable({
         <thead>
           <tr>
             <th scope="col">{T("foresight.col.dist", "Distribütör")}</th>
-            <th scope="col" className="num">{T("foresight.tbl.risk", "Risk ({h} ay)", { h: horizon })}</th>
+            <th scope="col" className="num">{T("foresight.tbl.risk", "Hacim kaybı riski ({h} ay)", { h: horizon })}</th>
             <th scope="col" className="num">{T("foresight.hero.chip.silent", "Sessizleşme")}</th>
             <th scope="col" className="num">{T("foresight.hero.chip.stock", "Stok-out")}</th>
             <th scope="col">{T("foresight.tbl.priority", "Öncelik")}</th>
@@ -271,9 +274,11 @@ function DistDetail({
     <>
       <SplitSummary
         T={T} unit={unit} scale={scale}
-        lead={T("foresight.summary.lead", "{name} · risk ({h} ay)", { name: displayName(dist.name), h: horizon })}
+        lead={T("foresight.summary.lead", "{name} · hacim kaybı riski ({h} ay)", { name: displayName(dist.name), h: horizon })}
         tail={T("foresight.hero.tail", "hacim risk altında")}
         totalQ={dist.totalQ} silentQ={dist.silentQ} stockQ={dist.stockQ}
+        expected={expectedVolume(snap, horizon, { distId: dist.distId })}
+        ratioSub={T("foresight.ratio.sub_dist", "{name} hacminin, önümüzdeki {h} ay", { name: displayName(dist.name), h: horizon })}
         silentSub={T("foresight.part.customers", "{n} müşteri", { n: dist.customerCount })}
         stockSub={T("foresight.tbl.n_products", "{n} ürün", { n: dist.skuCount })}
       />

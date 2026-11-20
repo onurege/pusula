@@ -203,6 +203,21 @@ export function buildRiskView(snap: CockpitForesightSnapshot, horizon: Horizon):
   return { scale, silentQ, stockQ, totalQ, silentPct, stockPct, rows, maxRowQ: rows[0]?.totalQ ?? 0 };
 }
 
+/** Beklenen hacim (ham) = aylık baz × ufuk. Seviye: bütün / bölge / distribütör. */
+export function expectedVolume(
+  snap: CockpitForesightSnapshot,
+  horizon: Horizon,
+  level: { regionKey?: string; distId?: number } = {},
+): number {
+  const b = snap.baseline;
+  if (!b) return 0;
+  let monthly = b.monthlyVolume;
+  if (level.distId != null) monthly = b.byDist.find((d) => d.distId === level.distId)?.monthlyVolume ?? 0;
+  else if (level.regionKey != null)
+    monthly = b.byDist.filter((d) => keyOf(d.region) === level.regionKey).reduce((a, d) => a + d.monthlyVolume, 0);
+  return monthly * horizon;
+}
+
 export type DistRiskRow = {
   distId: number;
   name: string;

@@ -33,4 +33,11 @@ export const FORESIGHT_FIXTURE: CockpitForesightSnapshot = {
       ] },
     ],
   },
+  baseline: {
+    monthlyVolume: 1200,
+    byDist: [
+      { distId: 1, distName: "Dist A", region: "Marmara", monthlyVolume: 800 },
+      { distId: 2, distName: "Dist B", region: null, monthlyVolume: 400 },
+    ],
+  },
 };

@@ -19,7 +19,7 @@ import { volumePerUnitExpr, volumeUnitExpr } from "./volume.js";
 import { getWietnauerStokSnapshot, type WietnauerStockSkuRow } from "./wietnauer-stok.js";
 
 const CACHE_DOMAIN = "cockpit-foresight";
-const CACHE_VERSION = "v3";
+const CACHE_VERSION = "v4";
 const HORIZON_DAYS = 30 as const;
 const PARETO_SHARE = 0.8;
 const SILENT_CUSTOMER_CAP = 200;
@@ -64,11 +64,14 @@ export type ForesightStockDist = {
   lowConfidenceCount: number;
   skus: ForesightStockSku[];
 };
+export type ForesightBaselineDist = { distId: number; distName: string; region: string | null; monthlyVolume: number };
+export type ForesightBaseline = { monthlyVolume: number; byDist: ForesightBaselineDist[] };
 export type CockpitForesightSnapshot = {
   generatedAt: string;
   volumeUnit: string;
   horizonDays: 30;
   silent: { customerCount: number; monthlyVolumeLoss: number; paretoCount: number; dists: ForesightSilentDist[] };
+  baseline: ForesightBaseline;
   stockout: { distCount: number; skuCount: number; lostVolume: number; lowConfidenceShare: number; dists: ForesightStockDist[] };
 };
 
@@ -159,6 +162,22 @@ export function buildSilentSection(
   };
 }
 
+/** Beklenen hacim tabanı: dist başına aylık hacim (>0), kapsama göre süzülür, toplam yeniden hesaplanır. */
+export function buildBaseline(
+  rows: Array<[number, number]>,
+  meta: Map<number, DistMeta>,
+  opts: ScopeOpts,
+): ForesightBaseline {
+  const byDist: ForesightBaselineDist[] = [];
+  for (const [distId, monthlyVolume] of rows) {
+    if (!(monthlyVolume > 0) || !inDistScope(distId, opts)) continue;
+    const m = meta.get(distId);
+    byDist.push({ distId, distName: m?.distName ?? `#${distId}`, region: m?.region ?? null, monthlyVolume });
+  }
+  byDist.sort((a, b) => b.monthlyVolume - a.monthlyVolume);
+  return { monthlyVolume: byDist.reduce((s, d) => s + d.monthlyVolume, 0), byDist };
+}
+
 type StockInputRow = Pick<
   WietnauerStockSkuRow,
   | "distId" | "distName" | "region" | "skuId" | "skuName" | "brand" | "forecastDailyQty"
@@ -221,6 +240,8 @@ type ForesightDataset = {
   silentRows: SilentCacheRow[];
   distMeta: Array<[number, DistMeta]>;
   unitVolumes: Array<[number, number]>;
+  /** [distId, aylık hacim] — son 90g / 3, scope'suz. */
+  baselineRows: Array<[number, number]>;
 };
 
 /**
@@ -289,6 +310,24 @@ async function fetchSilentRows(cities: string[] | null | undefined): Promise<Sil
   }));
 }
 
+/** Son 90g geçerli satış hacmi / 3, dist başına (silent sorgusundaki hacim kuralıyla aynı). */
+async function fetchBaselineRows(cities: string[] | null | undefined): Promise<Array<[number, number]>> {
+  const res = await runReadOnly(
+    `SELECT f.LNGDISTKOD AS dist_id, SUM(${volumeUnitExpr("d", "u", "ue")}) AS hacim
+     FROM dbo.TBLMSDFATURA f
+     INNER JOIN dbo.TBLMSDBELGEDETAY d
+       ON d.LNGYIL = f.LNGYIL AND d.LNGFATURAKOD = f.LNGBELGEKOD AND d.LNGDISTKOD = f.LNGDISTKOD
+     INNER JOIN dbo.TBLURUN u ON u.LNGKOD = d.LNGURUNKOD
+     LEFT JOIN dbo.TBLURUNEKSAHA ue ON ue.LNGURUNREF = u.LNGKOD AND ue.LNGEKSAHAKODU = 26
+     WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
+       AND f.TRHISLEMTARIHI >= DATEADD(day, -90, ${sqlNow()})
+       AND f.TRHISLEMTARIHI <  DATEADD(day, 1, ${sqlNow()})${cityFactClause(cities)}
+     GROUP BY f.LNGDISTKOD`,
+    { limit: 5_000, timeoutMs: 120_000 },
+  );
+  return res.rows.map((r): [number, number] => [Number(r.dist_id), Number(r.hacim ?? 0) / SILENT_WINDOW_MONTHS]);
+}
+
 async function fetchDistMeta(): Promise<Array<[number, DistMeta]>> {
   const regionMeta = getRegionBreakdownMeta();
   const res = await runReadOnly(
@@ -315,12 +354,13 @@ async function fetchUnitVolumes(): Promise<Array<[number, number]>> {
 }
 
 async function loadDataset(cities: string[] | null | undefined): Promise<ForesightDataset> {
-  const [silentRows, distMeta, unitVolumes] = await Promise.all([
+  const [silentRows, distMeta, unitVolumes, baselineRows] = await Promise.all([
     fetchSilentRows(cities),
     fetchDistMeta(),
     fetchUnitVolumes(),
+    fetchBaselineRows(cities),
   ]);
-  return { generatedAt: new Date().toISOString(), silentRows, distMeta, unitVolumes };
+  return { generatedAt: new Date().toISOString(), silentRows, distMeta, unitVolumes, baselineRows };
 }
 
 // ---------- Public API ------------------------------------------------------
@@ -356,6 +396,7 @@ export async function getCockpitForesight(opts: {
     volumeUnit: getTenantConfig().volume.short,
     horizonDays: HORIZON_DAYS,
     silent: buildSilentSection(silentRows, new Map(value.distMeta), opts),
+    baseline: buildBaseline(value.baselineRows, new Map(value.distMeta), opts),
     stockout: buildStockSection(stock.items, new Map(value.unitVolumes), opts),
   };
 }

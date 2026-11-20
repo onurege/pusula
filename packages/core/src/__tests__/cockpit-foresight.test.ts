@@ -6,6 +6,7 @@ vi.mock("../cache.js", () => ({ withCache: vi.fn() }));
 vi.mock("../wietnauer-stok.js", () => ({ getWietnauerStokSnapshot: vi.fn() }));
 
 import {
+  buildBaseline,
   buildSilentSection,
   buildStockSection,
   computeStockGap,
@@ -107,5 +108,22 @@ describe("buildStockSection", () => {
     const s = buildStockSection(rows, uv, { allowedDistKods: [2] });
     expect(s.skuCount).toBe(0);
     expect(s.lowConfidenceShare).toBe(0);
+  });
+});
+
+describe("buildBaseline", () => {
+  const rows: Array<[number, number]> = [[1, 100], [2, 300], [3, 0], [4, 50]];
+  it("tüm kapsam: >0 dist, azalan sıra, toplam", () => {
+    const b = buildBaseline(rows, meta, {});
+    expect(b.byDist.map((d) => d.distId)).toEqual([2, 1, 4]);
+    expect(b.monthlyVolume).toBe(450);
+    expect(b.byDist[0]).toEqual({ distId: 2, distName: "D2", region: null, monthlyVolume: 300 });
+    expect(b.byDist[2]!.distName).toBe("#4"); // meta yok
+  });
+  it("kapsam: süzülür, toplam yeniden hesaplanır", () => {
+    const b = buildBaseline(rows, meta, { allowedDistKods: [1, 2], distId: 1 });
+    expect(b.byDist.map((d) => d.distId)).toEqual([1]);
+    expect(b.monthlyVolume).toBe(100);
+    expect(buildBaseline(rows, meta, { allowedDistKods: [] })).toEqual({ monthlyVolume: 0, byDist: [] });
   });
 });

@@ -801,6 +801,8 @@ export type CockpitForesightSnapshot = {
   horizonDays: 30;
   silent: { customerCount: number; monthlyVolumeLoss: number; paretoCount: number; dists: ForesightSilentDist[] };
   stockout: { distCount: number; skuCount: number; lostVolume: number; lowConfidenceShare: number; dists: ForesightStockDist[] };
+  /** Beklenen aylık hacim (son 90 gün / 3), tenant biriminde; "toplam hacme oranı" paydası. */
+  baseline: { monthlyVolume: number; byDist: { distId: number; distName: string; region: string | null; monthlyVolume: number }[] };
 };
 
 export async function getCockpitForesight(
