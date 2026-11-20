@@ -1995,9 +1995,11 @@ type V3SnapshotOpts = {
  * null (fetcher'ın varsayılan son-30g penceresi).
  */
 function anchorToday(): string {
+  // `||` not `??`: an empty DEMO_DATE ("DEMO_DATE=") must fall through to
+  // today, otherwise every donem preset silently degrades to the 30g window.
   return (
-    nowAnchorDate() ??
-    process.env.DEMO_DATE?.trim() ??
+    nowAnchorDate() ||
+    process.env.DEMO_DATE?.trim() ||
     new Date().toISOString().slice(0, 10)
   );
 }
