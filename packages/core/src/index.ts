@@ -67,3 +67,4 @@ export * from "./tenant/tenant-config-service.js";
 // bkz. packages/core/src/tenant/setup-mode.ts dosya-üstü yorumu.
 export * from "./tenant/setup-mode.js";
 export * from "./warm-plan.js";
+export * from "./komuta-cube.js";
