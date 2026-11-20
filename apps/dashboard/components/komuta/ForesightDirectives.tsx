@@ -78,7 +78,20 @@ function Donut({
   );
 }
 
+/** Birim etiketi (9L/70cl) — sayının rakamlarıyla karışmasın diye küçük ve ayrık. */
+export function U({ unit }: { unit: string }) {
+  return <span className="fs-u">{unit}</span>;
+}
+
 const MAX_ROWS = 10;
+
+/** Satır içi pay: sessizleşme / stockout yüzdeleri, toplamı her zaman 100. */
+function splitShares(silentQ: number, stockQ: number): [number, number] {
+  const total = silentQ + stockQ;
+  if (total <= 0) return [0, 0];
+  const s = Math.round((silentQ / total) * 100);
+  return [s, 100 - s];
+}
 
 /** Distribütör detayı: üç çubuklu karşılaştırma (dist / bölge ort. / Türkiye ort.). */
 export type DensityData = { title: string; sub: string; items: DensityItem[] };
@@ -130,6 +143,7 @@ function StackPanel({ T, unit, scale, data }: { T: TFn; unit: string; scale: Ris
   const { rows, avgPct } = data.stack;
   const v = (q: number) => `${fmtQ(q, scale)} ${unit}`;
   const pctT = (n: number) => T("foresight.pct", "%{n}", { n: n.toFixed(1) });
+  const sharePct = (n: number) => T("foresight.pct", "%{n}", { n });
   const sorted = useMemo(() => {
     const r = [...rows];
     if (sort === "vol") return r.sort((a, b) => b.totalQ - a.totalQ);
@@ -155,8 +169,10 @@ function StackPanel({ T, unit, scale, data }: { T: TFn; unit: string; scale: Ris
     if (i === refAt) items.push(refRow);
     const w = max > 0 ? Math.max(2, (r.totalQ / max) * 100) : 0;
     const above = avgPct != null && r.pct != null && r.pct > avgPct;
-    const tip = T("foresight.stk.tip", "Sessizleşme {a} · Stockout {b} · satışa oranı {d}", {
+    const [sShare, oShare] = splitShares(r.silentQ, r.stockQ);
+    const tip = T("foresight.stk.tip", "Sessizleşme {a} ({sp}) · Stockout {b} ({op}) · satışa oranı {d}", {
       a: v(r.silentQ), b: v(r.stockQ), d: r.pct != null ? pctT(r.pct) : "—",
+      sp: sharePct(sShare), op: sharePct(oShare),
     });
     items.push(
       <li key={r.key}>
@@ -172,7 +188,11 @@ function StackPanel({ T, unit, scale, data }: { T: TFn; unit: string; scale: Ris
               <span className="o" style={{ flexGrow: r.stockQ }} />
             </span>
           </span>
-          <span className="fs-stk-total">{v(r.totalQ)}</span>
+          <span className="fs-stk-split" aria-hidden="true">
+            <span className="s">{sharePct(sShare)}</span>
+            <span className="o">{sharePct(oShare)}</span>
+          </span>
+          <span className="fs-stk-total">{fmtQ(r.totalQ, scale)}<U unit={unit} /></span>
           <span className={`fs-stk-dens${above ? " above" : ""}`}>
             {r.pct != null ? <>{above && <span aria-hidden="true">▲ </span>}{pctT(r.pct)}</> : "—"}
           </span>
@@ -202,7 +222,7 @@ function StackPanel({ T, unit, scale, data }: { T: TFn; unit: string; scale: Ris
       {hidden > 0 && <p className="fs-dens-more">{data.moreLabel(hidden)}</p>}
       <p className="fs-stk-foot">
         <span>{T("foresight.tbl.total", "Toplam")}</span>
-        <span>{v(data.footerQ)}</span>
+        <span>{fmtQ(data.footerQ, scale)}<U unit={unit} /></span>
       </p>
     </div>
   );
@@ -237,7 +257,7 @@ export function SplitSummary({
       <div>
         <span className="fs-krow-label">{label}</span>
         <div className="fs-krow-val">
-          {fmtQ(q, scale)} {unit} <span className="fs-krow-pct">· {pct(share)} · {sub}</span>
+          {fmtQ(q, scale)}<U unit={unit} /> <span className="fs-krow-pct">· {pct(share)} · {sub}</span>
         </div>
       </div>
     </div>
@@ -251,10 +271,10 @@ export function SplitSummary({
           <p className="fs-kpi-lead">{lead}</p>
           <p className="fs-kpi-big">
             <span className="fs-kpi-num">
-              {shownQ == null ? full : (
+              {shownQ == null ? <>{fmtQ(totalQ, scale)}<U unit={unit} /></> : (
                 <>
                   <span className="fs-sr">{full}</span>
-                  <span aria-hidden="true">{fmtQ(shownQ, scale)} {unit}</span>
+                  <span aria-hidden="true">{fmtQ(shownQ, scale)}<U unit={unit} /></span>
                 </>
               )}
             </span>

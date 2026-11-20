@@ -30,6 +30,7 @@ import {
   RegionDirective,
   SplitSummary,
   regionLabelOf,
+  U,
 } from "@/components/komuta/ForesightDirectives";
 import { displayName } from "@/lib/display-case";
 
@@ -321,7 +322,7 @@ function LossBar({ value, max, unit }: { value: number; max: number; unit: strin
       <span className="fs-lossbar-track" aria-hidden="true">
         <span className="fs-lossbar-fill" style={{ width: `${pct}%` }} />
       </span>
-      <span className="fs-lossbar-val">{neg(value)} {unit}</span>
+      <span className="fs-lossbar-val">{neg(value)}<U unit={unit} /></span>
     </div>
   );
 }

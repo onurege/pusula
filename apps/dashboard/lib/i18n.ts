@@ -581,7 +581,7 @@ export const EN: Record<string, string> = {
   "foresight.stk.avg": "% = loss as share of own sales · {label} {p}",
   "foresight.stk.more_regions": "+{n} regions",
   "foresight.stk.more_dists": "+{n} distributors",
-  "foresight.stk.tip": "Going silent {a} · Stockout {b} · share of sales {d}",
+  "foresight.stk.tip": "Going silent {a} ({sp}) · Stockout {b} ({op}) · share of sales {d}",
   "foresight.sku.sub": "{x} {unit}/day · turnover {d}",
   "foresight.empty.silent": "No going-silent customers at this distributor.",
   "foresight.empty.stock": "No products at this distributor will run out within 30 days.",
