@@ -707,6 +707,10 @@ export type CubeData = {
   bolgeKeys: string[];
   kanalKeys: string[];
   urunKeys: string[];
+  /** Exclusive upper bounds of class ids (array sizing for hot loops). */
+  grupN: number;
+  bolgeClsN: number;
+  kodClsN: number;
 };
 
 let loaded: CubeData | null = null;
@@ -892,6 +896,9 @@ function loadCube(): CubeData | null {
     bolgeKeys: JSON.parse(meta.bolgeKeys ?? "[]") as string[],
     kanalKeys: JSON.parse(meta.kanalKeys ?? "[]") as string[],
     urunKeys,
+    grupN: Math.max(0, ...labels.grup.keys()) + 1,
+    bolgeClsN: Math.max(0, ...distBolgeCls) + 1,
+    kodClsN: Math.max(0, ...distKodCls) + 1,
   };
   loadedDbFile = dbFile;
   return loaded;
@@ -1062,7 +1069,10 @@ export class KomutaCubeQuery {
       let musteri = 0;
       let adet = 0;
       let detay = 0;
-      const groups = new Map<number, number>();
+      const groups = new Float64Array(c.grupN);
+      const touched = new Uint8Array(c.grupN);
+      let nullGroup = 0;
+      let nullTouched = false;
       // Line-level: base L (with G: only that product group's lines — KPI line filter).
       const L = c.L;
       const ls = this.span(L, lo, hi);
@@ -1074,7 +1084,13 @@ export class KomutaCubeQuery {
         if (gi >= 0) ciro += L.net[i]!;
         if (grup !== G_MISSING) {
           adet += L.vol[i]!;
-          groups.set(grup, (groups.get(grup) ?? 0) + L.net[i]!);
+          if (grup === G_NULL) {
+            nullGroup += L.net[i]!;
+            nullTouched = true;
+          } else {
+            groups[grup]! += L.net[i]!;
+            touched[grup] = 1;
+          }
         }
       }
       // Invoice-level: base R, or invoices containing G.
@@ -1097,17 +1113,21 @@ export class KomutaCubeQuery {
           musteri++;
         }
       }
-      return { ciro, fatura, musteri, adet, detay, groups };
+      return { ciro, fatura, musteri, adet, detay, groups, touched, nullGroup, nullTouched };
     };
     const son = agg(w.son);
     const onceki = agg(w.onceki);
     let topCls: number | null = null;
     let topCiro = -Infinity;
-    for (const [g, v] of son.groups) {
-      if (v > topCiro) {
-        topCiro = v;
+    for (let g = 0; g < c.grupN; g++) {
+      if (son.touched[g] && son.groups[g]! > topCiro) {
+        topCiro = son.groups[g]!;
         topCls = g;
       }
+    }
+    if (son.nullTouched && son.nullGroup > topCiro) {
+      topCiro = son.nullGroup;
+      topCls = G_NULL;
     }
     return {
       son_ciro: son.ciro,
@@ -1266,91 +1286,108 @@ export class KomutaCubeQuery {
     const dLo = wins.map((x) => this.dayIdx(Math.max(x[1], outerLo)));
     const dHi = wins.map((x) => this.dayIdx(Math.min(x[2], outerHi)));
     const { t, r } = this.pick(c.L, c.GL);
-    const acc = new Map<number, Float64Array>();
+    const acc = new Float64Array(c.grupN * nw);
+    const touched = new Uint8Array(c.grupN);
     const s = this.span(t, outerLo, outerHi, r);
     for (let i = s.a; i < s.b; i++) {
       if (!this.ok(t, i)) continue;
       const g = t.grup[i]!;
       if (g === G_MISSING || g === G_NULL) continue;
-      let row = acc.get(g);
-      if (!row) {
-        row = new Float64Array(nw);
-        acc.set(g, row);
-      }
+      touched[g] = 1;
       const d = t.day[i]!;
       const v = this.lv(t, i);
-      for (let j = 0; j < nw; j++) if (d >= dLo[j]! && d < dHi[j]!) row[j]! += v;
+      const base = g * nw;
+      for (let j = 0; j < nw; j++) if (d >= dLo[j]! && d < dHi[j]!) acc[base + j]! += v;
     }
-    return [...acc.entries()].map(([g, row]) => {
-      const out: Row = { grup: c.labels.grup.get(g) ?? null };
-      wins.forEach(([name], j) => (out[name] = row[j]));
-      return out;
-    });
+    const out: Row[] = [];
+    for (let g = 0; g < c.grupN; g++) {
+      if (!touched[g]) continue;
+      const row: Row = { grup: c.labels.grup.get(g) ?? null };
+      wins.forEach(([name], j) => (row[name] = acc[g * nw + j]));
+      out.push(row);
+    }
+    return out;
   }
 
   heatmap(): Row[] {
     const c = this.c;
     const w = this.o.windows;
     const { t, r } = this.pick(c.L, c.GL);
-    const inDistGrup = (d: number) => d !== NONE && c.distActive[d] === 1 && c.distHasRegion[d] === 1;
-    const bolgeCiro = new Map<number, number>();
-    const bolgeDists = new Map<number, Set<number>>();
-    const grupCiro = new Map<number, number>();
+    const nd = c.distId.length;
+    const inDistGrup = new Uint8Array(NONE + 1);
+    for (let d = 0; d < nd; d++) inDistGrup[d] = c.distActive[d] === 1 && c.distHasRegion[d] === 1 ? 1 : 0;
+    const bolgeCiro = new Float64Array(c.bolgeClsN);
+    const bolgeTouched = new Uint8Array(c.bolgeClsN);
+    const distHit = new Uint8Array(nd);
+    const grupCiro = new Float64Array(c.grupN);
+    const grupTouched = new Uint8Array(c.grupN);
     const ss = this.span(t, this.at(w.son.lower), this.at(w.son.upper), r);
     for (let i = ss.a; i < ss.b; i++) {
       if (!this.ok(t, i)) continue;
       const d = t.dist[i]!;
       const g = t.grup[i]!;
       // TL top_bolge has no TBLURUN join; 9LE (and top_grup) require the product.
-      if (inDistGrup(d) && (!this.volume || g !== G_MISSING)) {
+      if (inDistGrup[d] && (!this.volume || g !== G_MISSING)) {
         const bc = c.distBolgeCls[d]!;
-        bolgeCiro.set(bc, (bolgeCiro.get(bc) ?? 0) + (this.volume ? t.vol[i]! : t.net[i]!));
-        let ds = bolgeDists.get(bc);
-        if (!ds) {
-          ds = new Set();
-          bolgeDists.set(bc, ds);
-        }
-        ds.add(d);
+        bolgeCiro[bc]! += this.volume ? t.vol[i]! : t.net[i]!;
+        bolgeTouched[bc] = 1;
+        distHit[d] = 1;
       }
-      if (g !== G_MISSING && g !== G_NULL) grupCiro.set(g, (grupCiro.get(g) ?? 0) + this.lv(t, i));
+      if (g !== G_MISSING && g !== G_NULL) {
+        grupCiro[g]! += this.lv(t, i);
+        grupTouched[g] = 1;
+      }
     }
-    const topBolge = [...bolgeCiro.entries()].sort((x, y) => y[1] - x[1]).slice(0, 8);
-    const topGrup = [...grupCiro.entries()].sort((x, y) => y[1] - x[1]).slice(0, 8);
-    const topGrupSet = new Set(topGrup.map(([g]) => g));
-    const topKodCls = new Set(topBolge.map(([bc]) => c.bolgeInfo.get(bc)!.kodCls));
-    const OTHER = -2;
-    const keyOf = (kc: number, col: number) => kc * 1_000_003 + (col + 2);
-    const agg = new Map<number, { son: number; onceki: number }>();
-    const addWin = (win: Win, field: "son" | "onceki") => {
+    const bolgeDists = new Int32Array(c.bolgeClsN);
+    for (let d = 0; d < nd; d++) if (distHit[d]) bolgeDists[c.distBolgeCls[d]!]!++;
+    const top = (vals: Float64Array, touched: Uint8Array) => {
+      const out: Array<[number, number]> = [];
+      for (let k = 0; k < vals.length; k++) if (touched[k]) out.push([k, vals[k]!]);
+      return out.sort((x, y) => y[1] - x[1]).slice(0, 8);
+    };
+    const topBolge = top(bolgeCiro, bolgeTouched);
+    const topGrup = top(grupCiro, grupTouched);
+    // Column per grup class: 0..7 = top groups, 8 = "Diğer" (incl. NULL label).
+    const OTHER_COL = topGrup.length;
+    const colOf = new Int16Array(c.grupN).fill(OTHER_COL);
+    topGrup.forEach(([g], j) => (colOf[g] = j));
+    const nCols = OTHER_COL + 1;
+    // Row per region code class among the top regions.
+    const rowOfKod = new Int16Array(c.kodClsN).fill(-1);
+    const kodRows: number[] = [];
+    for (const [bc] of topBolge) {
+      const kc = c.bolgeInfo.get(bc)!.kodCls;
+      if (rowOfKod[kc] === -1) {
+        rowOfKod[kc] = kodRows.length;
+        kodRows.push(kc);
+      }
+    }
+    const acc = new Float64Array(kodRows.length * nCols * 2);
+    const addWin = (win: Win, field: 0 | 1) => {
       const s = this.span(t, this.at(win.lower), this.at(win.upper), r);
       for (let i = s.a; i < s.b; i++) {
         if (!this.ok(t, i)) continue;
         const d = t.dist[i]!;
-        if (!inDistGrup(d)) continue;
-        const kc = c.distKodCls[d]!;
-        if (!topKodCls.has(kc)) continue;
+        if (!inDistGrup[d]) continue;
+        const row = rowOfKod[c.distKodCls[d]!]!;
+        if (row < 0) continue;
         const g = t.grup[i]!;
         if (g === G_MISSING) continue;
-        const col = g !== G_NULL && topGrupSet.has(g) ? g : OTHER;
-        const key = keyOf(kc, col);
-        let cur = agg.get(key);
-        if (!cur) {
-          cur = { son: 0, onceki: 0 };
-          agg.set(key, cur);
-        }
-        cur[field] += this.lv(t, i);
+        const col = g === G_NULL ? OTHER_COL : colOf[g]!;
+        acc[(row * nCols + col) * 2 + field]! += this.lv(t, i);
       }
     };
-    addWin(w.son, "son");
-    addWin(w.yoy, "onceki");
-    const cols: Array<[number, string]> = [...topGrup.map(([g]) => [g, c.labels.grup.get(g) ?? ""] as [number, string]), [OTHER, "Diğer"]];
+    addWin(w.son, 0);
+    addWin(w.yoy, 1);
+    const cols: string[] = [...topGrup.map(([g]) => c.labels.grup.get(g) ?? ""), "Diğer"];
     const rows: Row[] = [];
     for (const [bc] of topBolge) {
       const info = c.bolgeInfo.get(bc)!;
-      for (const [g, label] of cols) {
-        const a = agg.get(keyOf(info.kodCls, g));
-        rows.push({ bolge: info.bolge, distSayisi: bolgeDists.get(bc)?.size ?? 0, grup: label, son: a?.son ?? 0, onceki: a?.onceki ?? 0 });
-      }
+      const row = rowOfKod[info.kodCls]!;
+      cols.forEach((label, col) => {
+        const k = (row * nCols + col) * 2;
+        rows.push({ bolge: info.bolge, distSayisi: bolgeDists[bc]!, grup: label, son: acc[k]!, onceki: acc[k + 1]! });
+      });
     }
     return rows;
   }
@@ -1421,28 +1458,33 @@ export class KomutaCubeQuery {
     const tLo = this.dayIdx(this.at(w.twoYr.lower));
     const tHi = this.dayIdx(this.at(w.twoYr.upper));
     const { t, r } = this.pick(c.L, c.GL);
-    const by = new Map<number, Row>();
+    // Per grup class: [son_n, sort_ciro, bu, one_y, two_y].
+    const acc = new Float64Array(c.grupN * 5);
+    const touched = new Uint8Array(c.grupN);
     const s = this.span(t, outerLo, outerHi, r);
     for (let i = s.a; i < s.b; i++) {
       if (!this.ok(t, i)) continue;
       const g = t.grup[i]!;
       if (g === G_MISSING || g === G_NULL) continue;
-      let row = by.get(g);
-      if (!row) {
-        row = { grup: c.labels.grup.get(g) ?? null, son_n: 0, sort_ciro: 0, bu: 0, one_y: 0, two_y: 0 };
-        by.set(g, row);
-      }
+      touched[g] = 1;
       const d = t.day[i]!;
       const v = this.lv(t, i);
+      const k = g * 5;
       if (d >= sonLo && d < sonHi) {
-        (row.son_n as number) += t.nrow[i]!;
-        (row.sort_ciro as number) += v;
+        acc[k]! += t.nrow[i]!;
+        acc[k + 1]! += v;
       }
-      if (d >= sonLo) (row.bu as number) += v;
-      if (d >= yLo && d < yHi) (row.one_y as number) += v;
-      if (d >= tLo && d < tHi) (row.two_y as number) += v;
+      if (d >= sonLo) acc[k + 2]! += v;
+      if (d >= yLo && d < yHi) acc[k + 3]! += v;
+      if (d >= tLo && d < tHi) acc[k + 4]! += v;
     }
-    return [...by.values()];
+    const out: Row[] = [];
+    for (let g = 0; g < c.grupN; g++) {
+      if (!touched[g]) continue;
+      const k = g * 5;
+      out.push({ grup: c.labels.grup.get(g) ?? null, son_n: acc[k], sort_ciro: acc[k + 1], bu: acc[k + 2], one_y: acc[k + 3], two_y: acc[k + 4] });
+    }
+    return out;
   }
 
   customerTypeBrand(): Row[] {

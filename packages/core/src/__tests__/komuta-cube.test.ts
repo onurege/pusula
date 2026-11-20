@@ -127,7 +127,7 @@ vi.mock("../db.js", () => ({
   }),
 }));
 
-import { KomutaCubeQuery, getUsableCube, resetCubeCacheForTests, syncKomutaCube, type CubeData } from "../komuta-cube.js";
+import { KomutaCubeQuery, cubeEnabled, cubeSupports, getUsableCube, resetCubeCacheForTests, syncKomutaCube, type CubeData } from "../komuta-cube.js";
 
 const windows = (pd: number) => ({
   son: { lower: -pd, upper: 1 },
@@ -137,7 +137,12 @@ const windows = (pd: number) => ({
   outerScanDays: pd + 770,
 });
 
-const ENV = { TENANT: process.env.TENANT, DEMO_DATE: process.env.DEMO_DATE, KOMUTA_CUBE: process.env.KOMUTA_CUBE };
+const ENV = {
+  TENANT: process.env.TENANT,
+  DEMO_DATE: process.env.DEMO_DATE,
+  KOMUTA_CUBE: process.env.KOMUTA_CUBE,
+  KOMUTA_CUBE_PRODUCT_FILTER: process.env.KOMUTA_CUBE_PRODUCT_FILTER,
+};
 let cube: CubeData;
 
 beforeAll(async () => {
@@ -286,5 +291,33 @@ describe("getUsableCube", () => {
     process.env.KOMUTA_CUBE = "0";
     expect(getUsableCube()).toBeNull();
     delete process.env.KOMUTA_CUBE;
+  });
+});
+
+describe("tenant / ürün filtresi bayrakları", () => {
+  it("Pernod tenant config'i küpü kapalı tutar; KOMUTA_CUBE=1 açar", () => {
+    process.env.TENANT = "pernod";
+    expect(cubeEnabled()).toBe(false);
+    process.env.KOMUTA_CUBE = "1";
+    expect(cubeEnabled()).toBe(true);
+    delete process.env.KOMUTA_CUBE;
+    process.env.TENANT = "wietnauer";
+    expect(cubeEnabled()).toBe(true);
+  });
+
+  it("ürün filtresi tabloları kapalıysa ürün grubu istekleri küpte desteklenmez, diğerleri aynı kalır", async () => {
+    process.env.KOMUTA_CUBE_PRODUCT_FILTER = "0";
+    const r = await syncKomutaCube(
+      { regionCityMap: new Map([["İç Anadolu", ["ANKARA"]]]), kanalCodes: ["HRC"], urunGrupCodes: ["VSK"] },
+      { lookbackDays: 1141, chunkDays: 200 },
+    );
+    delete process.env.KOMUTA_CUBE_PRODUCT_FILTER;
+    expect(r.productFilter).toBe(false);
+    expect(Object.keys(r.rows).some((k) => k.startsWith("G"))).toBe(false);
+    const c2 = getUsableCube()!;
+    expect(cubeSupports(c2, { bolge: null, kanal: null, urunGrup: "VSK" })).toBe(false);
+    expect(cubeSupports(c2, { bolge: "İç Anadolu", kanal: "HRC", urunGrup: null })).toBe(true);
+    const k = new KomutaCubeQuery(c2, { unit: "tl", distKods: null, bolge: null, kanal: null, urunGrup: null, windows: windows(30) }).kpis();
+    expect(k).toMatchObject({ son_ciro: 150, son_fatura: 2, son_musteri: 2 });
   });
 });
