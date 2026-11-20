@@ -2668,7 +2668,11 @@ export async function refreshKomutaCube(): Promise<CubeSyncResult> {
       urunGrupCodes: facets.urunGruplari.map((u) => u.kod),
     },
     // Widest cockpit scan: MAX_PERIOD_DAYS + 770 (outerScanDays) + buffer.
-    { lookbackDays: MAX_PERIOD_DAYS + 770 + 5 },
+    {
+      lookbackDays: MAX_PERIOD_DAYS + 770 + 5,
+      // Smaller chunks bound the sync's transient memory on large tenants.
+      chunkDays: Number.parseInt(process.env.KOMUTA_CUBE_CHUNK_DAYS ?? "", 10) || undefined,
+    },
   );
   // Load into memory now so the first user request after a rebuild does not
   // pay the SQLite → typed-array load (~0.6 s on Weitnauer).
