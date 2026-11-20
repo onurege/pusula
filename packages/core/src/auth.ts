@@ -23,6 +23,7 @@
 import crypto from "node:crypto";
 import { SignJWT, jwtVerify } from "jose";
 import { runReadOnly } from "./db.js";
+import { withCache } from "./cache.js";
 import { sqlNow } from "./now.js";
 import { getTenantConfig } from "./tenant/index.js";
 import { getUserPerm } from "./user-perms.js";
@@ -465,6 +466,17 @@ export async function listTopActiveDistIds(limit = 25, days = 30): Promise<numbe
  * bazında tek sefer döner (distinct).
  */
 export async function listMerkezScopes(): Promise<number[][]> {
+  return (await listMerkezScopesRanked()).map((s) => s.distKods);
+}
+
+export type RankedMerkezScope = { distKods: number[]; userCount: number };
+
+/**
+ * `listMerkezScopes` + kaç merkez kullanıcısının o kümeyi paylaştığı. Sıra:
+ * kullanıcı sayısı azalan, eşitlikte küme büyüklüğü azalan. Warm, bütçe
+ * sınırlı ek ısıtmayı (tüm periyotlar) bu sıradaki ilk N scope'a uygular.
+ */
+export async function listMerkezScopesRanked(): Promise<RankedMerkezScope[]> {
   const res = await runReadOnly(
     `SELECT v.LNGKOD AS userId, v.LNGDISTKOD AS distId
        FROM dbo.ERCVIEWTBLKULLANICIDIST_DASHBOARD v
@@ -482,17 +494,23 @@ export async function listMerkezScopes(): Promise<number[][]> {
     set.add(did);
     byUser.set(uid, set);
   }
-  const seen = new Set<string>();
-  const scopes: number[][] = [];
-  for (const set of byUser.values()) {
-    const sorted = [...set].sort((a, b) => a - b);
+  return rankScopes([...byUser.values()].map((set) => [...set]));
+}
+
+/** Kullanıcı başı dist kümelerini imzaya göre tekilleştirip sıralar (saf). */
+export function rankScopes(perUser: number[][]): RankedMerkezScope[] {
+  const bySig = new Map<string, RankedMerkezScope>();
+  for (const dists of perUser) {
+    const sorted = [...new Set(dists)].sort((a, b) => a - b);
     const sig = sorted.join("_");
-    if (sig && !seen.has(sig)) {
-      seen.add(sig);
-      scopes.push(sorted);
-    }
+    if (!sig) continue;
+    const hit = bySig.get(sig);
+    if (hit) hit.userCount += 1;
+    else bySig.set(sig, { distKods: sorted, userCount: 1 });
   }
-  return scopes;
+  return [...bySig.values()].sort(
+    (a, b) => b.userCount - a.userCount || b.distKods.length - a.distKods.length,
+  );
 }
 
 /** İzinli distribütörlerin (kod + ad) listesi — dropdown için. */
@@ -501,11 +519,22 @@ export async function listAllowedDistributors(
 ): Promise<Array<{ id: number; ad: string }>> {
   const ids = session.allowedDistKods.filter((n) => Number.isInteger(n));
   if (ids.length === 0) return [];
-  const res = await runReadOnly(
-    `SELECT LNGKOD, TXTAD FROM dbo.TBLDIST
-     WHERE LNGKOD IN (${ids.join(",")}) AND BYTDURUM = 0
-     ORDER BY TXTAD`,
-    { limit: 1000 },
+  // Distributor names change rarely; this list was fetched live on every V3
+  // page render (100–650 ms). Cache per dist set for an hour.
+  const key = [...ids].sort((a, b) => a - b).join("_");
+  const { value } = await withCache(
+    "auth-distributors",
+    key,
+    async () => {
+      const res = await runReadOnly(
+        `SELECT LNGKOD, TXTAD FROM dbo.TBLDIST
+         WHERE LNGKOD IN (${ids.join(",")}) AND BYTDURUM = 0
+         ORDER BY TXTAD`,
+        { limit: 1000 },
+      );
+      return res.rows.map((r) => ({ id: Number(r.LNGKOD), ad: String(r.TXTAD ?? "") }));
+    },
+    { ttlMsFor: () => 60 * 60_000 },
   );
-  return res.rows.map((r) => ({ id: Number(r.LNGKOD), ad: String(r.TXTAD ?? "") }));
+  return value;
 }
