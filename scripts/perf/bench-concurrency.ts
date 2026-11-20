@@ -13,10 +13,13 @@ import {
   getTenantConfig,
   listMerkezScopes,
   closePool,
+  runInWarmLane,
 } from "../../packages/core/src/index.js";
 
 const mode = process.argv[2] ?? "dup";
 const n = Number(process.argv[3] ?? 3);
+// "lane" → the background warm loop runs in the warm pool lane (production setup).
+const useWarmLane = process.argv[4] === "lane";
 
 const scopes = (await listMerkezScopes()).sort((a, b) => b.length - a.length);
 const scope = scopes[0] ?? [];
@@ -46,7 +49,8 @@ if (mode === "dup") {
   cachedClear("komuta");
   await getKomutaFacets();
   let warming = true;
-  const warmLoop = (async () => {
+  const runWarm = useWarmLane ? runInWarmLane : <T,>(fn: () => T) => fn();
+  const warmLoop = runWarm(async () => {
     let runs = 0;
     while (warming && runs < n) {
       await getWietnauerMarkaSnapshot({
@@ -57,13 +61,15 @@ if (mode === "dup") {
       runs++;
     }
     return runs;
-  })();
+  });
   await new Promise((r) => setTimeout(r, 300));
   s = performance.now();
   await cockpit();
   const duringWarm = Math.round(performance.now() - s);
   warming = false;
   const warmRuns = await warmLoop;
-  console.log(JSON.stringify({ perf: "warm-contention", aloneMs: alone, duringWarmMs: duringWarm, warmRuns }));
+  console.log(
+    JSON.stringify({ perf: "warm-contention", lane: useWarmLane, aloneMs: alone, duringWarmMs: duringWarm, warmRuns }),
+  );
 }
 await closePool();
