@@ -25,6 +25,10 @@ function readEnv(name: string, fallback?: string): string {
 /** `.env` prefix'inden (`${prefix}SERVER` vb.) — bugünkü davranış, BİREBİR
  *  korunur (pernod/wietnauer regresyon-sıfır: store override yoksa bu dal). */
 function buildConfigFromEnv(prefix: string): sql.config {
+  // Named instance (ör. SRVYAZSQL2\DEMO) desteği: `${prefix}INSTANCE` verilirse
+  // tedious SQL Browser (UDP 1434) ile portu kendisi çözer, PORT yok sayılır.
+  // Boşsa bugünkü davranış (server+port) BİREBİR korunur.
+  const instanceName = readEnv(`${prefix}INSTANCE`, "");
   return {
     server: readEnv(`${prefix}SERVER`),
     port: parseInt(readEnv(`${prefix}PORT`, "1433"), 10),
@@ -34,6 +38,7 @@ function buildConfigFromEnv(prefix: string): sql.config {
     requestTimeout: 120_000,
     connectionTimeout: 30_000,
     options: {
+      ...(instanceName ? { instanceName } : {}),
       encrypt: readEnv(`${prefix}ENCRYPT`, "true") === "true",
       // GUV-05: Üretimde geçerli bir CA sertifikası zorunlu tutulur —
       // trustServerCertificate=true sunucu sertifikasını doğrulamadan kabul

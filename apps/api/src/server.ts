@@ -126,9 +126,14 @@ import {
 const app = new Hono<{ Variables: { adminUsername: string } }>();
 app.use("/api/*", cors({ origin: ["http://localhost:3000", "http://127.0.0.1:3000"] }));
 
-app.get("/api/health", (c) =>
-  c.json({ ok: true, repoRoot: REPO_ROOT, db: process.env.MSSQL_DATABASE }),
-);
+app.get("/api/health", (c) => {
+  // Aktif tenant'ın GERÇEK DB'sini raporla — ham `MSSQL_DATABASE` değil.
+  // getPool() prefix'i tenant'tan alır (`${prefix}DATABASE`); health de aynı
+  // kaynağı okumalı, aksi halde wietnauer'da WEITNAUER yerine yanlışlıkla
+  // non-prefixed PERNOD_TEST'i gösterir (teşhisi saptıran rapor hatası).
+  const prefix = isTenantFullyMissing() ? "MSSQL_" : getTenantConfig().mssqlEnvPrefix || "MSSQL_";
+  return c.json({ ok: true, repoRoot: REPO_ROOT, db: process.env[`${prefix}DATABASE`] });
+});
 
 // ---------------------------------------------------------------------------
 // Auth — kullanıcı girişi + dist-bazlı yetkilendirme

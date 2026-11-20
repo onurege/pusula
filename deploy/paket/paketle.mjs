@@ -121,6 +121,10 @@ const EXCLUDE_DIR_NAMES = new Set([
 const EXCLUDE_EXACT_RELATIVE = new Set([
   ".env",
   "data/config-audit.log",
+  // apps/mobile = Insider Saha (Expo/React Native) — web deploy'una DAHIL DEGIL.
+  // Agir native bagimliliklari musteri Windows'unda `npm install`'i sisirir/
+  // kirabilir; dashboard/api ondan hicbir sey import etmez. Mobil ayri dagitilir.
+  "apps/mobile",
 ]);
 
 // Dosya adi SONEKI/deseni ile haric tutulanlar (herhangi bir klasorde).
