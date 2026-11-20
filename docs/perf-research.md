@@ -440,3 +440,164 @@ f609be3 feat(dashboard): rota yükleme iskeletleri + navigasyon bekleme çubuğu
 8. `TBLURUNEKSAHA` hacim çarpanı yükleme anında uygulanır, satır başı `TRY_CONVERT` sorgu yolundan çıkar.
 9. Beklenti: bugün ısıtılamayan filtre kombinasyonları (grup kırılımı 14–18 sn, bölge, ürün grubu) dahil hepsi **< 100 ms**. MSSQL'e gecede tek sorgu ailesi gider.
 10. Pernod boyutu için `scripts/perf/probe-cube.ts` prod'da (DBA onayıyla, salt-okuma) çalıştırılmalı. 10–50× büyüse bile ay grain'i ve son 13 ay gün grain'i SQLite'a rahat sığar.
+
+---
+
+## 7. L1 — Cockpit fact küpü (3. tur, uygulandı)
+
+Hedef: Cockpit'te periyot, bölge, grup kırılımı, ürün grubu, birim (TL/9L) ve reel TL değişimi
+MSSQL'e hiç gitmeden **< 300 ms** sürmeli. Sonuç: canlı Weitnauer'da warm sonrası her
+kombinasyon ilk istekte **12–68 ms**, tekrarında 2–4 ms. Dashboard RSC navigasyonu uçtan uca
+34–82 ms.
+
+### 7.1 Tasarım
+- **Yer:** Insider'ın kendi SQLite'ı (`local-db.ts` deseni). MSSQL'e yalnız SELECT gidiyor. Küp
+  gece/açılış warm'ında ve "Veriyi yenile"de `refreshKomutaCube()` ile **full rebuild** ediliyor.
+  Çekim 31 günlük parçalar halinde yapılıyor ve `cube_*_new` staging tablolarına yazılıyor; atomik
+  rename ile değiştiriliyor. Incremental (son N gün) sonraki adım.
+- **Fact tabloları** (mevcut fetcher'ların kullandığı iki seviye):
+  - `cube_inv`: fatura seviyesi. iid, dist, müşteri, temsilci, tarih, `DBLNETTUTAR`. Ciro, fatura
+    sayısı, sepet ve distinct müşteri buradan.
+  - `cube_line`: fatura × ürün. `SUM(DBLNETFIYAT)`, `SUM(DBLMIKTAR)`, satır sayısı. Hacim
+    = miktar × ürün çarpanı (`volumeUnitExpr` ile aynı ifade, SQL'de hesaplanıyor).
+- **Boyutlar:** `cube_prod` (grup = `COALESCE(g.TXTAD,u.TXTAD)`, hacim çarpanı, marka),
+  `cube_cust` (şehir, durum, TBLMUSTERIGRUP kanalı, tenant kırılım etiketi), `cube_dist`
+  (ad/TXTGRUP, bölge kırılımı), `cube_rep`.
+  - Etiket ve kırılım ifadeleri **tenant config'inin SQL üreticilerinden** geliyor
+    (`customerBreakdownLabelExpr/Join`, `productBreakdownJoin`, `regionBreakdownJoin`); hardcode yok.
+    Pernod (tek-hop) ve Wietnauer (ek-saha iki-hop) aynı kodla çalışır.
+  - Gruplama anahtarları `DENSE_RANK() OVER (ORDER BY <etiket>)` sınıfları. Böylece JS'teki
+    gruplama SQL Server collation'ının GROUP BY/JOIN eşitliğiyle (büyük/küçük harf, sondaki
+    boşluk) aynı.
+- **Filtre eşlemeleri:** her facet değeri için (bölge → müşteri, kanal → müşteri, ürün grubu →
+  ürün) **canlı fetcher'ın aynı SQL predikatı** sync'te çalıştırılıyor. Ürün grubu filtresinin
+  "faturada bu gruptan ürün var" (EXISTS) semantiği ile KPI'daki satır-seviyesi semantik birebir korunuyor.
+- **Motor:** küp bellekte sütun bazlı tutuluyor (typed array; faturalar tarihe göre sıralı, satırlar
+  faturaya bitişik). `KomutaCubeQuery` her fetcher için SQL'in döndürdüğü **aynı kolonlarda**
+  satır üretiyor; post-processing `komuta.ts`'te ortak kaldı. Pencereler `sqlNow()` ile aynı "naive"
+  saniye ekseninde hesaplanıyor (DATE / GETDATE / anchor modları; `DATEADD(month)` ay sonu kırpması dahil).
+- **Güvenlik ağı:**
+  - `KOMUTA_CUBE=0` küpü tamamen kapatır.
+  - `KOMUTA_CUBE_SQL_FETCHERS=…` belirtilen fetcher'ları SQL'e düşürür.
+  - Kodda `CUBE_PARITY_FAILED` listesi var (şu an boş).
+  - Küp şu durumlarda kullanılmaz ve istek sessizce MSSQL'e düşer: küp yok, başka tenant'a ait,
+    eski formatta, 36 saatten bayat, `sqlNow()` değişmiş (anchor ilerlemiş), şehir kısıtlı
+    kullanıcı, ya da küpte eşlemesi olmayan bir filtre değeri.
+  - Sync'te join çoğalması tespit edilirse küp kurulmaz.
+- **Cache:** snapshot anahtarına `cube<buildId>` ekleniyor; rebuild sonrası eski sayılar servis edilmez.
+  Sync biter bitmez küp belleğe ön-yükleniyor.
+- **Warm:** küp hazırsa komuta'nın ek periyot kademesi atlanıyor (2. turdaki "tüm periyotları
+  ısıt" genişletmesi küple gereksizleşti).
+
+### 7.2 Parite (canlı Weitnauer, MSSQL ↔ küp, aynı opsiyonlar)
+
+`scripts/perf/cube-parity.mts --extended` iki kez koşturuldu: optimizasyondan önce ve sonra
+(sonraki koşu temel 13 senaryo). Tolerans göreli 1e-6.
+
+| Senaryo | kpis | regions | channels | chMonthly | chByType | monthly | matrix | heatmap | reps | topDists | portfolio | custTypeBrand | SQL ms | Küp ms |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---:|---:|
+| p12 TL (varsayılan) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 4 558 | 109 |
+| 30g TL | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 3 864 | 58 |
+| p3 TL | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 3 873 | 61 |
+| p6 TL | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 4 443 | 77 |
+| ytd TL | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 4 472 | 122 |
+| p12 9L | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 4 654 | 111 |
+| p3 9L | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 5 016 | 61 |
+| p12 bölge | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 3 402 | 51 |
+| p12 9L bölge | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 5 752 | 69 |
+| p12 grup kırılımı | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 15 837 | 87 |
+| p12 9L grup kırılımı | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 20 361 | 84 |
+| 30g başka grup kırılımı | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | SQL timeout¹ | ✓ | ✓ | ✓ | ✓ | 120 344 | 54 |
+| p12 ürün grubu | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 6 212 | 50 |
+| p6 9L ürün grubu | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 5 244 | 37 |
+| p12 ürün grubu + reel | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 13 095 | 133 |
+| p3 bölge + kırılım + ürün | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | SQL timeout¹ | ✓ | ✓ | ✓ | ✓ | 120 108 | 26 |
+| p12 reel TL | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 4 825 | 107 |
+| p12 dar merkez kümesi (2 dist) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 3 277 | 35 |
+| p6 9L dar küme + bölge | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 1 666 | 38 |
+| 30g tek dist (distId) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 2 034 | 18 |
+| p12 EN locale | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 5 421 | 138 |
+
+¹ Uyumsuzluk küpten değil: **canlı SQL ısı haritası sorgusu 120 sn timeout'a takılıp boş
+döndü** (`[komuta heatmap] Timeout`). Küp aynı paneli 26–54 ms'de üretti. Bu iki kombinasyonda
+ısı haritası SQL ile karşılaştırılamadı; aynı fetcher diğer 19 senaryoda birebir eşleşti. Yani
+eskiden bu filtre kombinasyonlarında ısı haritası **hiç gelmiyordu**.
+
+İlk koşuda bir senaryoda görülen ~600 TL'lik sabit fark, koşu sırasında canlı DB'de değişen bir
+faturadan kaynaklandı; tekrar koşularda kayboldu.
+
+Hiçbir fetcher eski yolda bırakılmadı (`CUBE_PARITY_FAILED` boş).
+
+Ek olarak `komuta-cube.test.ts`: sentetik veriyle sync → SQLite → motor arası uçtan uca 13 test.
+Beklenen değerler fetcher SQL semantiğinden elle hesaplandı.
+
+### 7.3 Filtre değişimi öncesi / sonrası (HTTP, ilk istek, warm sonrası)
+
+| Senaryo | Baseline `31ac3e9` | Hızlı kazançlar (2. tur) | **Küp** |
+|---|---:|---:|---:|
+| Varsayılan Cockpit | 8 ms | 3 ms | 4 ms |
+| Periyot → Son 30 gün / Son 3 ay / Son 6 ay / Bu yıl | 2 / 7 981 / 8 500 / 10 248 ms | 2 / 1 / 1 / 1 ms (ısıtılmış) | 43 / 38 / 50 / 68 ms |
+| 9L + Son 3 ay | 9 994 ms | 1 ms (ısıtılmış) | 59 ms |
+| Reel TL | 11 054 ms | 1 ms | 3 ms |
+| Grup kırılımı (p12) | 28 918 ms | 14 558 ms | **50 ms** |
+| Grup kırılımı 9L (p12) | 40 297 ms | 18 232 ms | **< 100 ms** (parite: 84 ms) |
+| Bu yıl + 9L + bölge | — | 5 552 ms | **15 ms** |
+| 30g + ürün grubu + 9L | — | 12 819 ms | **27 ms** |
+| Son 3 ay + bölge + grup kırılımı | — | **120 176 ms** (ısı haritası timeout) | **12 ms** |
+| p12 + bölge | — | 4 654 ms | 17 ms |
+| Dashboard RSC navigasyonu (hiç hesaplanmamış kombinasyon) | — | — | 34–82 ms |
+
+Not: 2. turdaki "1 ms" değerleri yalnız önceden ısıtılmış ~100 anahtar içindi. Küple bu sınır
+kalktı: **bütün** kombinasyonlar (her scope, her filtre, her periyot) MSSQL'siz.
+
+### 7.4 Sync süresi, boyut, bellek (Weitnauer)
+
+| | Değer |
+|---|---|
+| Kaynak (1 141 gün) | 188 982 fatura, 446 550 fatura×ürün satırı, 320 ürün, 41 714 müşteri |
+| Sync (full rebuild) | **26–27 sn** (ilk sürüm 35 sn) |
+| SQLite (küp tabloları) | ~26 MB (`cube_line` 11.3 + index 5.3, `cube_inv` 5.8, `cube_cust` 2.7, filtre 0.9 MB) |
+| Belleğe yükleme | 423 ms. Kalıcı ~21 MB (typed array). Yükleme anında RSS ~+170 MB (geçici). |
+| Hesap (p12, tüm paneller, cache'siz) | 69 ms TL / 78 ms 9L (optimizasyon öncesi 103 / 112 ms) |
+| Tam warm | **303 sn**. Baseline 647 sn, 2. tur 826 sn. Küp 26.5 sn, 22 cockpit snapshot'ı 0.6 sn; kalanı V3 dönem preset'leri, bunun 190 sn'si marka ytd. |
+
+### 7.5 Pernod tahmini ve probe
+
+Pernod'a yerelden sayım probu (`.env.pernod.local`) **çalıştırılamadı**: komut Claude Code'un
+otomatik izin denetimi tarafından reddedildi ve atlatılmadı. Kullanıcı isterse kendisi koşabilir;
+probe salt-okuma ve yalnız `COUNT`/tip/tekillik sorgusu:
+
+```bash
+MSSQL_ENCRYPT=false DEMO_DATE= NOW_MODE= npx tsx --env-file=/Users/egeusluer/Documents/insider/.env.pernod.local scripts/perf/probe-cube-assumptions.mts
+```
+
+Probe şunları ölçer: fatura ve satır sayısı, fatura × ürün sayısı, tarih kolon tipi, join
+çoğalması (ürün ek-saha 26, temsilci, ürün grubu, müşteri grubu, kırılım) ve DB saati.
+**Çoğalma sayılarından biri 0 değilse küp o tenant'ta kurulmaz** ve Cockpit MSSQL'de kalır (sync bilinçli olarak hata verir).
+
+Tahmin (182K+ fatura/yıl, 3.1 yıl pencere; satır/fatura Pernod'da bilinmiyor, 3–6 varsayıldı):
+
+| | Weitnauer (ölçülen) | Pernod (tahmin) |
+|---|---:|---:|
+| Fatura | 189 K | ~570 K |
+| Fatura × ürün | 447 K | ~1.7–3.4 M |
+| Sync | 27 sn | **~3–15 dk** (satır sayısı × Pernod DB'nin ~5× daha yavaş sorgu süresi) |
+| SQLite (küp) | 26 MB | ~100–200 MB |
+| Kalıcı bellek | 21 MB | ~70–160 MB |
+| Yükleme anı RSS | +170 MB | +0.5–1.2 GB (**risk:** pm2 `max_memory_restart: 800M`) |
+| Snapshot hesabı (cache'siz) | 70–110 ms | ~250–800 ms ilk istekte, sonra cache'ten 2–4 ms |
+
+**Pernod öncesi yapılmalı:**
+1. Probe'u koşturup sayıları doğrulamak.
+2. API için `max_memory_restart` değerini 1.5G'ye çıkarmak ya da yüklemeyi parçalamak (sonraki iş).
+3. 300 ms hedefi için p12 hesabını tek geçişe birleştirmek (scales + matrix + portfolio aynı 3 yıllık taramayı ayrı ayrı yapıyor).
+4. Incremental sync (son 40 gün sil-yaz) ile gece sync süresini kısaltmak.
+
+### 7.6 Yapılmayanlar / sonraki adımlar
+- **Incremental sync:** henüz yok, her seferinde full rebuild.
+- **Gün içi tazelik:** gün içinde girilen faturalar küpe bir sonraki warm'a ya da "Veriyi
+  yenile"ye kadar yansımaz. Önceki snapshot cache'i de aynı davranıştaydı; regresyon değil.
+- **Şehir kısıtlı kullanıcılar** (`perms.cities`) bilinçli olarak MSSQL'de kalıyor. Küpe almak
+  için şehir → müşteri eşlemesinin SQL collation'ıyla çıkarılması gerekiyor.
+- **V3 ekranları küpte değil.** Marka ytd hâlâ warm'da 190 sn sürüyor.
+- **SQLite dosyası** her rebuild'de büyüyebilir (82–85 MB, boş sayfalar yeniden kullanılıyor). Ara sıra `VACUUM` önerilir.
