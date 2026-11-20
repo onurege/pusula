@@ -207,7 +207,7 @@ export function VisitGapList({
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="bg-surface-2 text-[10px] uppercase tracking-wider text-muted font-semibold border-b border-border">
+              <tr className="bg-surface-2 text-[10px] text-muted font-semibold border-b border-border">
                 <th className="text-left py-2.5 pl-4 pr-2 w-8">#</th>
                 <SortHeader
                   label="Müşteri"
@@ -340,7 +340,7 @@ function SortHeader({
         type="button"
         onClick={onClick}
         className={
-          "inline-flex items-center gap-1 text-[10px] uppercase tracking-wider font-semibold transition-colors " +
+          "inline-flex items-center gap-1 text-[10px] font-semibold transition-colors " +
           (active ? "text-accent" : "text-muted hover:text-fg")
         }
       >

@@ -174,7 +174,7 @@ export function IskontoSegmentPanel({
         .seg-bar-val { font-variant-numeric: tabular-nums; font-weight: 700; min-width: 52px; text-align: right; font-size: 13px; }
         .seg-money { display: flex; gap: 14px; justify-content: flex-end; }
         .seg-money-row { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; min-width: 72px; }
-        .m-label { font-size: 10px; color: var(--color-muted-2); text-transform: uppercase; letter-spacing: 0.04em; font-weight: 600; }
+        .m-label { font-size: 10px; color: var(--color-muted-2); font-weight: 600; }
         .m-val { font-variant-numeric: tabular-nums; font-size: 12px; color: var(--color-fg); font-weight: 500; }
         .m-val.muted { color: var(--color-muted); }
         .m-val.strong { color: var(--color-fg); font-weight: 600; }

@@ -2,6 +2,7 @@ import type { KomutaTopDist, ValueUnit } from "@/lib/api";
 import { getTenantConfig } from "@/lib/tenant";
 import { InfoHint } from "../InfoHint";
 import { Val } from "../format";
+import { displayName } from "@/lib/display-case";
 
 export function DistLeaderboard({
   dists,
@@ -46,8 +47,8 @@ export function DistLeaderboard({
                 {d.rank}
               </div>
               <div>
-                <div className="lb-name">{d.ad}</div>
-                {d.bolge && <span className="lb-region">{d.bolge}</span>}
+                <div className="lb-name">{displayName(d.ad)}</div>
+                {d.bolge && <span className="lb-region">{displayName(d.bolge)}</span>}
               </div>
               <div className="lb-bar">
                 <div className={`lb-bar-fill${tone}`} style={{ width: `${pct}%` }} />

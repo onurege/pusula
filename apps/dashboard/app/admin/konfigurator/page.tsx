@@ -31,7 +31,6 @@ export default function InsiderKonfiguratorPage() {
         <div
           style={{
             fontSize: 10.5, fontWeight: 600, color: "var(--color-accent)",
-            letterSpacing: "0.06em", textTransform: "uppercase",
           }}
         >
           Admin · Insider Konfigüratörü
@@ -74,7 +73,7 @@ export default function InsiderKonfiguratorPage() {
         .ik-msg { font-size: 12.5px; font-weight: 500; }
         .ik-msg.good { color: var(--color-good); }
         .ik-msg.bad { color: var(--color-bad); }
-        .ik-badge { font-size: 9.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; padding: 2px 7px; border-radius: 5px; display: inline-flex; align-items: center; gap: 4px; }
+        .ik-badge { font-size: 9.5px; font-weight: 700; padding: 2px 7px; border-radius: 5px; display: inline-flex; align-items: center; gap: 4px; }
         .ik-badge.good { color: var(--color-good); background: var(--color-good-soft); }
         .ik-badge.warn { color: var(--color-warn); background: var(--color-warn-soft); }
         .ik-badge.bad { color: var(--color-bad); background: var(--color-bad-soft); }

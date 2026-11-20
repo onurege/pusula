@@ -14,6 +14,7 @@ import {
   type RegionPlan,
   type TFn,
 } from "@/components/komuta/foresight-directive";
+import { displayName } from "@/lib/display-case";
 
 const COLLAPSED_COUNT = 4;
 const COUNT_UP_MS = 1200;
@@ -118,7 +119,7 @@ function RegionCard({
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
 
-  const label = plan.region ?? T("foresight.region_undefined", "Bölge tanımsız");
+  const label = plan.region ? displayName(plan.region) : T("foresight.region_undefined", "Bölge tanımsız");
   const lines = buildDirectiveLines(plan, T, unit);
   const big = volText(plan.riskVol, unit);
 

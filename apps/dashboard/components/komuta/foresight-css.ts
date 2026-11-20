@@ -7,7 +7,7 @@ export const FORESIGHT_CSS = `
 /* ÖNGÖRÜ BANDI (foresight) — yalnız tema token'ları; light + dark otomatik */
 .komuta-root .fs-band { margin-bottom: 14px; }
 .komuta-root .fs-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; padding: 0 2px; }
-.komuta-root .fs-label { font-size: 10.5px; color: var(--color-muted); text-transform: uppercase; letter-spacing: 0.6px; font-weight: 700; }
+.komuta-root .fs-label { font-size: 10.5px; color: var(--color-muted); font-weight: 700; }
 .komuta-root .fs-horizon { display: inline-flex; border: 1px solid var(--color-border); border-radius: 8px; overflow: hidden; }
 .komuta-root .fs-horizon button { background: var(--color-surface); color: var(--color-fg-2); border: 0; padding: 4px 10px; font-size: 11px; font-weight: 600; cursor: pointer; }
 .komuta-root .fs-horizon button + button { border-left: 1px solid var(--color-border); }
@@ -18,7 +18,7 @@ export const FORESIGHT_CSS = `
 .komuta-root .fs-card[aria-pressed="true"] { border-color: var(--color-bad); box-shadow: 0 0 0 1px var(--color-bad); }
 .komuta-root .fs-card:disabled { cursor: default; border-top-color: var(--color-border-strong); }
 .komuta-root .fs-card:focus-visible, .komuta-root .fs-horizon button:focus-visible, .komuta-root .fs-crumbs button:focus-visible, .komuta-root .fs-rowbtn:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
-.komuta-root .fs-card-title { display: block; font-size: 10.5px; color: var(--color-muted); text-transform: uppercase; letter-spacing: 0.6px; font-weight: 600; margin-bottom: 8px; }
+.komuta-root .fs-card-title { display: block; font-size: 10.5px; color: var(--color-muted); font-weight: 600; margin-bottom: 8px; }
 .komuta-root .fs-card-big { display: block; font-size: 24px; font-weight: 700; letter-spacing: -0.5px; color: var(--color-bad); line-height: 1.1; }
 .komuta-root .fs-card-sub { display: block; margin-top: 6px; font-size: 11.5px; color: var(--color-fg-2); }
 .komuta-root .fs-card-accent { display: block; margin-top: 4px; font-size: 11.5px; font-weight: 600; color: var(--color-accent); }
@@ -29,7 +29,7 @@ export const FORESIGHT_CSS = `
 .komuta-root .fs-crumbs button { background: none; border: 0; padding: 0; font: inherit; color: var(--color-accent); cursor: pointer; text-decoration: underline; }
 .komuta-root .fs-crumbs [aria-current="page"] { color: var(--color-fg); font-weight: 600; }
 .komuta-root .fs-table { width: 100%; border-collapse: collapse; font-size: 12px; }
-.komuta-root .fs-table th { text-align: left; font-size: 10.5px; font-weight: 600; color: var(--color-muted); text-transform: uppercase; letter-spacing: 0.4px; padding: 4px 8px; border-bottom: 1px solid var(--color-border); }
+.komuta-root .fs-table th { text-align: left; font-size: 10.5px; font-weight: 600; color: var(--color-muted); padding: 4px 8px; border-bottom: 1px solid var(--color-border); }
 .komuta-root .fs-table td { padding: 7px 8px; border-bottom: 1px solid var(--color-border); color: var(--color-fg); vertical-align: middle; }
 .komuta-root .fs-table .num { text-align: right; font-variant-numeric: tabular-nums; }
 .komuta-root .fs-table th.num { text-align: right; }
@@ -75,7 +75,7 @@ export const FORESIGHT_CSS = `
 .komuta-root .fs-btn.primary { background: var(--color-accent-soft); color: var(--color-accent); border-color: var(--color-accent); }
 .komuta-root .fs-btn:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
 .komuta-root .fs-dir-more { margin-top: 10px; }
-.komuta-root .fs-sublabel { margin: 4px 2px 8px; font-size: 10.5px; color: var(--color-muted); text-transform: uppercase; letter-spacing: 0.6px; font-weight: 700; }
+.komuta-root .fs-sublabel { margin: 4px 2px 8px; font-size: 10.5px; color: var(--color-muted); font-weight: 700; }
 .komuta-root .fs-evidence { scroll-margin-top: 12px; }
 @media (max-width: 760px) { .komuta-root .fs-dir-grid { grid-template-columns: 1fr; } .komuta-root .fs-hero-num { font-size: 30px; } }
 `;

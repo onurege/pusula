@@ -110,8 +110,6 @@ export function SatisDateRangePicker({ dateFrom, dateTo }: Props) {
           font-size: 11px;
           font-weight: 600;
           color: var(--color-muted);
-          text-transform: uppercase;
-          letter-spacing: 0.04em;
         }
         .satis-date-range .inp {
           padding: 7px 10px;

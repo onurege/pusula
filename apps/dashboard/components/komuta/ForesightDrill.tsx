@@ -16,6 +16,7 @@ import {
   type Horizon,
 } from "@/components/komuta/foresight-directive";
 import { ForesightHero, ForesightRegionCards } from "@/components/komuta/ForesightDirectives";
+import { displayName } from "@/lib/display-case";
 
 const HORIZONS: Horizon[] = [1, 3, 6];
 type CardId = "silent" | "stock";
@@ -64,7 +65,7 @@ export function ForesightDrill({
   const { silent, stockout } = snap;
   const silentEmpty = silent.customerCount === 0 || silent.monthlyVolumeLoss <= 0;
   const stockEmpty = stockout.skuCount === 0 || stockout.lostVolume <= 0;
-  const regionLabel = (k: string) => (k === NO_REGION ? T("foresight.region_undefined", "Bölge tanımsız") : k);
+  const regionLabel = (k: string) => (k === NO_REGION ? T("foresight.region_undefined", "Bölge tanımsız") : displayName(k));
 
   function selectCard(id: CardId) {
     setCard((cur) => (cur === id ? null : id));
@@ -211,7 +212,7 @@ function Breadcrumb({
   if (regionKey != null) {
     crumbs.push({ label: regionLabel(regionKey), onClick: () => setDistId(null) });
   }
-  if (distName != null) crumbs.push({ label: distName, onClick: () => {} });
+  if (distName != null) crumbs.push({ label: displayName(distName), onClick: () => {} });
   return (
     <nav className="fs-crumbs" aria-label={T("foresight.crumb.nav", "Detay yolu")}>
       {crumbs.map((c, i) => {
@@ -327,7 +328,7 @@ function SilentDrill(props: NavProps & {
   const rows: Row[] = isRegionLevel
     ? regions.map((r) => ({ ...r, label: regionLabel(r.key) }))
     : inRegion
-        .map((d) => ({ key: String(d.distId), label: d.distName, count: d.customerCount, loss: d.monthlyVolumeLoss }))
+        .map((d) => ({ key: String(d.distId), label: displayName(d.distName), count: d.customerCount, loss: d.monthlyVolumeLoss }))
         .sort((a, b) => b.loss - a.loss);
   const max = rows[0]?.loss ?? 0;
   return (
@@ -375,8 +376,8 @@ function CustomerLink({ c, T }: { c: ForesightSilentCustomer; T: TFn }) {
   const href = c.sehir ? `/v3/harita?sehir=${encodeURIComponent(c.sehir)}` : "/v3/harita";
   return (
     <Link href={href} className="fs-rowbtn" title={T("foresight.leaf.map_hint", "Haritada aç")}>
-      {c.unvan}
-      {c.sehir && <span className="fs-sub">{c.sehir}</span>}
+      {displayName(c.unvan)}
+      {c.sehir && <span className="fs-sub">{displayName(c.sehir)}</span>}
     </Link>
   );
 }
@@ -424,8 +425,8 @@ function StockDrill(props: NavProps & { dists: CockpitForesightSnapshot["stockou
                     className="fs-rowbtn"
                     title={T("foresight.leaf.stock_hint", "Stok tükenmeyi aç")}
                   >
-                    {s.skuName}
-                    {s.brand && <span className="fs-sub">{s.brand}</span>}
+                    {displayName(s.skuName)}
+                    {s.brand && <span className="fs-sub">{displayName(s.brand)}</span>}
                   </Link>
                 </td>
                 <td className="num"><DaysLeft s={s} unit={dayU} /></td>
@@ -447,7 +448,7 @@ function StockDrill(props: NavProps & { dists: CockpitForesightSnapshot["stockou
     ? regions.map((r) => ({ ...r, label: regionLabel(r.key) }))
     : dists
         .filter((d) => keyOf(d.region) === regionKey)
-        .map((d) => ({ key: String(d.distId), label: d.distName, count: d.skuCount, loss: d.lostVolume }))
+        .map((d) => ({ key: String(d.distId), label: displayName(d.distName), count: d.skuCount, loss: d.lostVolume }))
         .sort((a, b) => b.loss - a.loss);
   const max = rows[0]?.loss ?? 0;
   return (

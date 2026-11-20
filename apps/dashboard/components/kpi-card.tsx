@@ -40,7 +40,7 @@ export function KpiCard({
     return (
       <div className={`rounded-xl border p-4 ${TONE_RING[tone]} flex items-center justify-between gap-4`}>
         <div className="min-w-0">
-          <div className="flex items-center gap-2 text-[10px] uppercase tracking-wider text-muted font-medium">
+          <div className="flex items-center gap-2 text-[10px] text-muted font-medium">
             <span className={`size-1.5 rounded-full ${TONE_DOT[tone]}`} />
             {label}
           </div>
@@ -64,7 +64,7 @@ export function KpiCard({
 
   return (
     <div className={`rounded-xl border p-4 ${TONE_RING[tone]} flex flex-col justify-between min-h-[110px]`}>
-      <div className="flex items-center gap-2 text-[10px] uppercase tracking-wider text-muted font-medium">
+      <div className="flex items-center gap-2 text-[10px] text-muted font-medium">
         <span className={`size-1.5 rounded-full ${TONE_DOT[tone]}`} />
         {label}
       </div>

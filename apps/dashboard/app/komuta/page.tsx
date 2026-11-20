@@ -31,6 +31,7 @@ import { UnitToggle } from "@/components/komuta/UnitToggle";
 import { ForesightBand, ForesightSkeleton } from "@/components/komuta/ForesightBand";
 import { FORESIGHT_CSS } from "@/components/komuta/foresight-css";
 import { CustomerTypeBrandPanel } from "@/components/komuta/CustomerTypeBrandPanel";
+import { displayName } from "@/lib/display-case";
 
 // `force-dynamic` kaldırıldı — searchParams Promise zaten dynamic tetikliyor;
 // böylece sayfa içi fetch'ler Data Cache'e girebiliyor (5 dk revalidate).
@@ -397,7 +398,12 @@ function KpiStrip({ kpis, periyot, locale }: { kpis: KomutaKpiCard[]; periyot: s
                   {k.delta >= 0 ? "▲" : "▼"} %{Math.abs(k.delta).toFixed(1)}
                 </span>
               )}
-              {k.deltaSub && <span className="kpi-sub">{k.deltaSub}</span>}
+              {k.deltaSub && (
+                <span className="kpi-sub">
+                  {/* "SCOTCH WHISKY (27.8Mr ₺)" — parantez öncesi ad DB'den büyük harf gelir */}
+                  {k.deltaSub.replace(/^([^(]+?)(\s*\(.*)?$/, (_m, name: string, rest?: string) => displayName(name) + (rest ?? ""))}
+                </span>
+              )}
             </div>
           </div>
         ))}
@@ -708,7 +714,7 @@ function TurkeyMap({ regions }: { regions: KomutaRegionRow[] }) {
                 data-finance-region={c.bolge}
                 style={{ cursor: "pointer" }}
                 role="button"
-                aria-label={`${c.bolge} bölgesi için finans analizini aç`}
+                aria-label={`${displayName(c.bolge)} bölgesi için finans analizini aç`}
               >
                 {/* Geniş şeffaf hit-target — sadece dot/halka değil tüm
                     etiketin etrafı tıklanabilir olsun */}
@@ -722,7 +728,7 @@ function TurkeyMap({ regions }: { regions: KomutaRegionRow[] }) {
                   fontSize={fontSize}
                   fontWeight={fontWeight}
                 >
-                  {c.bolge}
+                  {displayName(c.bolge)}
                 </text>
                 {c.deltaPct != null && (
                   <text
@@ -767,7 +773,7 @@ function TurkeyMap({ regions }: { regions: KomutaRegionRow[] }) {
               return (
                 <span key={u.bolge} className={`unplaced-pill tone-${tone}`}>
                   <span className="unplaced-dot" />
-                  <span className="unplaced-name" title={u.bolge}>{u.bolge}</span>
+                  <span className="unplaced-name" title={displayName(u.bolge)}>{displayName(u.bolge)}</span>
                   <span className="unplaced-num">{formatCompact(u.ciro)} ₺</span>
                   {u.deltaPct != null && (
                     <span className="unplaced-delta">
@@ -845,7 +851,7 @@ function ChannelMix({
             <div key={c.name} className="channel-row">
               <span className="channel-name">
                 <span className="channel-pip" style={{ background: c.color }} />
-                <span className="channel-truncate" title={c.name}>{c.name}</span>
+                <span className="channel-truncate" title={displayName(c.name)}>{displayName(c.name)}</span>
               </span>
               <span>
                 <span className="channel-num">{formatCompact(c.ciro)} ₺</span>
@@ -1155,7 +1161,7 @@ function UpcomingPanel({
       <div className="upcoming-stat-grid">
         {topGrowing && topGrowing.deltaPct != null && (
           <div className="upcoming-stat-row">
-            <span className="lbl">En çok büyüyen: {topGrowing.bolge}</span>
+            <span className="lbl">En çok büyüyen: {displayName(topGrowing.bolge)}</span>
             <span className="val">+%{topGrowing.deltaPct.toFixed(0)} YoY</span>
           </div>
         )}
@@ -1175,7 +1181,7 @@ function UpcomingPanel({
         Sahanın <span className="hi">{event.daysAhead} gün</span> içinde sezon planını
         hazırlaması gerekiyor.
         {topGrowing && (
-          <> Geçen sezonun en çok büyüyen bölgesi: <span className="hi">{topGrowing.bolge}</span>.</>
+          <> Geçen sezonun en çok büyüyen bölgesi: <span className="hi">{displayName(topGrowing.bolge)}</span>.</>
         )}
       </div>
 
@@ -1371,7 +1377,7 @@ function HeatmapPanel({ heatmap, locale }: { heatmap: KomutaHeatmapRow[]; locale
         {heatmap.map((row) => (
           <Fragment key={row.bolge}>
             <div className="h-region">
-              {row.bolge}{" "}
+              {displayName(row.bolge)}{" "}
               <span className="reg-sub">
                 {translate(locale, "komuta.heatmap.dist_count", "{n} distribütör", { n: row.distSayisi })}
               </span>
@@ -1461,7 +1467,7 @@ function RepLeaderboard({
                 {r.rank}
               </div>
               <div>
-                <div className="lb-name">{r.ad}</div>
+                <div className="lb-name">{displayName(r.ad)}</div>
                 {r.distributor && <span className="lb-region">{r.distributor}</span>}
               </div>
               <div className="lb-bar">
@@ -1527,8 +1533,8 @@ function DistLeaderboard({
                 {d.rank}
               </div>
               <div>
-                <div className="lb-name">{d.ad}</div>
-                {d.bolge && <span className="lb-region">{d.bolge}</span>}
+                <div className="lb-name">{displayName(d.ad)}</div>
+                {d.bolge && <span className="lb-region">{displayName(d.bolge)}</span>}
               </div>
               <div className="lb-bar">
                 <div className={`lb-bar-fill${tone}`} style={{ width: `${pct}%` }} />
@@ -1790,8 +1796,6 @@ const KOMUTA_CSS = `
   align-items: center;
   gap: 6px;
   font-size: 10px;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
   font-weight: 600;
   color: #6366f1;
   background: rgba(99, 102, 241, 0.08);
@@ -1933,7 +1937,7 @@ const KOMUTA_CSS = `
 /* KPI STRIP */
 .komuta-root .kpi-strip-wrap { margin-bottom: 14px; }
 .komuta-root .kpi-strip-head { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; padding: 0 2px; }
-.komuta-root .kpi-strip-label { font-size: 10.5px; color: #6366f1; text-transform: uppercase; letter-spacing: 0.6px; font-weight: 700; }
+.komuta-root .kpi-strip-label { font-size: 10.5px; color: #6366f1; font-weight: 700; }
 .komuta-root .kpi-strip { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; }
 .komuta-root .kpi-card {
   background: #ffffff; border: 1px solid #d6d3d1; border-radius: 10px;
@@ -1945,8 +1949,7 @@ const KOMUTA_CSS = `
   opacity: 0.6;
 }
 .komuta-root .kpi-label {
-  font-size: 10.5px; color: #78716c; text-transform: uppercase;
-  letter-spacing: 0.6px; font-weight: 500; margin-bottom: 8px;
+  font-size: 10.5px; color: #78716c; font-weight: 500; margin-bottom: 8px;
 }
 .komuta-root .kpi-value { font-size: 26px; font-weight: 700; letter-spacing: -0.6px; color: #1c1917; line-height: 1.1; }
 .komuta-root .kpi-meta { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 11px; flex-wrap: wrap; }
@@ -1985,8 +1988,7 @@ const KOMUTA_CSS = `
   border-radius: 6px;
 }
 .komuta-root .map-unplaced-label {
-  font-size: 10px; color: #78716c; text-transform: uppercase;
-  letter-spacing: 0.6px; font-weight: 600; margin-bottom: 8px;
+  font-size: 10px; color: #78716c; font-weight: 600; margin-bottom: 8px;
 }
 .komuta-root .map-unplaced-row {
   display: flex; flex-wrap: wrap; gap: 6px;
@@ -2051,7 +2053,7 @@ const KOMUTA_CSS = `
 
 /* CALENDAR SHRED */
 .komuta-root .section-eyebrow {
-  font-size: 10px; color: #a8a29e; text-transform: uppercase; letter-spacing: 0.8px;
+  font-size: 10px; color: #a8a29e;
   margin: 18px 0 8px 4px; font-weight: 600;
 }
 .komuta-root .calendar-track {
@@ -2218,7 +2220,7 @@ const KOMUTA_CSS = `
   background: radial-gradient(circle, rgba(99, 102, 241, 0.2) 0%, transparent 70%);
   pointer-events: none;
 }
-.komuta-root .upcoming-eyebrow { font-size: 10.5px; color: #6366f1; text-transform: uppercase; letter-spacing: 0.8px; font-weight: 600; margin-bottom: 6px; position: relative; }
+.komuta-root .upcoming-eyebrow { font-size: 10.5px; color: #6366f1; font-weight: 600; margin-bottom: 6px; position: relative; }
 .komuta-root .upcoming-title { font-size: 22px; font-weight: 700; color: #1c1917; letter-spacing: -0.5px; margin-bottom: 4px; position: relative; }
 .komuta-root .upcoming-date { font-size: 12px; color: #78716c; margin-bottom: 14px; position: relative; }
 .komuta-root .upcoming-stat-grid { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; background: #fafaf9; border: 1px solid #d6d3d1; border-radius: 6px; margin-bottom: 12px; position: relative; }
@@ -2232,7 +2234,7 @@ const KOMUTA_CSS = `
 /* MATRIX */
 .komuta-root .matrix-panel { padding: 16px; }
 .komuta-root .matrix-table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
-.komuta-root .matrix-table th { text-align: right; padding: 8px 10px; font-size: 10px; color: #78716c; font-weight: 600; text-transform: uppercase; letter-spacing: 0.4px; border-bottom: 1px solid #d6d3d1; }
+.komuta-root .matrix-table th { text-align: right; padding: 8px 10px; font-size: 10px; color: #78716c; font-weight: 600; border-bottom: 1px solid #d6d3d1; }
 .komuta-root .matrix-table th:first-child { text-align: left; }
 .komuta-root .matrix-table th .sub { display: block; font-size: 9px; color: #a8a29e; font-weight: 500; text-transform: none; letter-spacing: 0; margin-top: 2px; }
 .komuta-root .matrix-table th.current { color: #6366f1; }
@@ -2252,7 +2254,7 @@ const KOMUTA_CSS = `
 /* HEATMAP */
 .komuta-root .heatmap-panel { padding: 16px; margin-bottom: 14px; }
 .komuta-root .heatmap-grid { display: grid; gap: 4px; font-size: 11px; }
-.komuta-root .heatmap-grid > .h-head { display: flex; align-items: center; justify-content: center; text-align: center; padding: 6px 4px; font-size: 10px; color: #78716c; text-transform: uppercase; letter-spacing: 0.4px; font-weight: 600; border-bottom: 1px solid #d6d3d1; min-height: 32px; }
+.komuta-root .heatmap-grid > .h-head { display: flex; align-items: center; justify-content: center; text-align: center; padding: 6px 4px; font-size: 10px; color: #78716c; font-weight: 600; border-bottom: 1px solid #d6d3d1; min-height: 32px; }
 .komuta-root .heatmap-grid .h-region { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 6px 6px; min-height: 48px; color: #1c1917; font-weight: 600; font-size: 10.5px; border-bottom: 1px solid #e7e5e4; gap: 2px; overflow: hidden; }
 .komuta-root .heatmap-grid .h-region .reg-sub { font-size: 9px; color: #a8a29e; font-weight: 400; }
 .komuta-root .heatmap-grid .h-cell { display: flex; align-items: center; justify-content: center; padding: 6px 4px; min-height: 48px; text-align: center; font-feature-settings: "tnum"; font-weight: 600; border-bottom: 1px solid #e7e5e4; border-radius: 4px; }
@@ -2289,7 +2291,7 @@ const KOMUTA_CSS = `
 /* BRAND PORTFOLIO */
 .komuta-root .brand-portfolio { padding: 16px; }
 .komuta-root .bp-table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
-.komuta-root .bp-table th { text-align: right; padding: 8px 10px; font-size: 10px; color: #78716c; font-weight: 600; text-transform: uppercase; letter-spacing: 0.4px; border-bottom: 1px solid #d6d3d1; }
+.komuta-root .bp-table th { text-align: right; padding: 8px 10px; font-size: 10px; color: #78716c; font-weight: 600; border-bottom: 1px solid #d6d3d1; }
 .komuta-root .bp-table th:first-child { text-align: left; }
 .komuta-root .bp-table th.current { color: #6366f1; }
 .komuta-root .bp-table td { padding: 9px 10px; border-bottom: 1px solid #e7e5e4; font-feature-settings: "tnum"; color: #44403c; }
@@ -2306,7 +2308,6 @@ const KOMUTA_CSS = `
 .komuta-root .tier-badge {
   display: inline-block; font-size: 9px; padding: 1px 5px; border-radius: 3px;
   margin-left: 6px; vertical-align: middle; font-weight: 600;
-  letter-spacing: 0.3px; text-transform: uppercase;
   border: 1px solid;
 }
 .komuta-root .tier-luxury {
@@ -2339,7 +2340,7 @@ const KOMUTA_CSS = `
   font-size: 16px; color: #ffffff;
 }
 .komuta-root .ai-text { flex: 1; min-width: 0; }
-.komuta-root .ai-title { font-size: 11px; font-weight: 600; color: #6366f1; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 6px; }
+.komuta-root .ai-title { font-size: 11px; font-weight: 600; color: #6366f1; margin-bottom: 6px; }
 .komuta-root .ai-body { font-size: 12.5px; color: #44403c; line-height: 1.6; }
 .komuta-root .ai-body strong { color: #1c1917; }
 .komuta-root .ai-body p { margin-bottom: 8px; }

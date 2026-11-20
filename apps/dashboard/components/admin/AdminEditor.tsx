@@ -202,7 +202,7 @@ export function AdminEditor({
         .adm-item { display: flex; align-items: flex-start; gap: 10px; }
         .adm-item-body { flex: 1; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
         .adm-label { font-size: 12px; font-weight: 500; color: var(--color-fg-2); display: flex; align-items: center; gap: 8px; }
-        .adm-state { font-size: 9.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; padding: 1px 6px; border-radius: 4px; }
+        .adm-state { font-size: 9.5px; font-weight: 700; padding: 1px 6px; border-radius: 4px; }
         .adm-state.onx { background: var(--color-accent-soft); color: var(--color-accent); }
         .adm-state.off { background: var(--color-surface-3); color: var(--color-muted); }
         .adm-input { width: 100%; box-sizing: border-box; padding: 8px 11px; font-size: 13px; color: var(--color-fg); font-family: inherit; background: var(--color-bg); border: 1px solid var(--color-border); border-radius: 7px; }

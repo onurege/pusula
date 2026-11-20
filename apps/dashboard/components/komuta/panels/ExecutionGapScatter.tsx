@@ -16,6 +16,7 @@ import {
 import type { KomutaPortfolioRow } from "@/lib/api";
 import { InfoHint } from "../InfoHint";
 import { trendColor } from "../trend-colors";
+import { displayName } from "@/lib/display-case";
 
 type Props = {
   portfolio: KomutaPortfolioRow[];
@@ -201,7 +202,7 @@ export function ExecutionGapScatter({ portfolio }: Props) {
                         marginBottom: 4,
                       }}
                     >
-                      {item.name}
+                      {displayName(item.name)}
                     </div>
                     <div style={{ color: "var(--color-fg-2)", fontVariantNumeric: "tabular-nums" }}>
                       Son 30g: <strong>{compact(item.x)} ₺</strong>

@@ -7,6 +7,7 @@ import type { KomutaRegionRow } from "@/lib/api";
 import { FinanceAgentLauncher } from "./FinanceAgentLauncher";
 import { TREND_LEGEND, trendColor } from "./trend-colors";
 import { t as translate, type Locale } from "@/lib/i18n";
+import { displayName } from "@/lib/display-case";
 
 type Props = {
   regions: KomutaRegionRow[];
@@ -352,7 +353,7 @@ export function TurkeyMapPolygon({ regions, basePath, locale = "tr" }: Props) {
                     className="tmp-detail-bolgedot"
                     style={{ background: r.color }}
                   />
-                  {r.bolge}
+                  {displayName(r.bolge)}
                 </span>
                 <span className="tmp-detail-ciro">
                   {r.ciro > 0

@@ -208,8 +208,6 @@ export function TopDistributorsPanel({
           font-size: 10.5px;
           font-weight: 600;
           color: var(--color-muted);
-          text-transform: uppercase;
-          letter-spacing: 0.04em;
           border-bottom: 1px solid var(--color-border);
         }
         .v3-table thead th.num {

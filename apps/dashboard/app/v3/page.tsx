@@ -134,8 +134,6 @@ export default async function V3LandingPage() {
         .v3-card-badge {
           font-size: 9.5px;
           font-weight: 600;
-          letter-spacing: 0.06em;
-          text-transform: uppercase;
           padding: 3px 7px;
           border-radius: 4px;
         }

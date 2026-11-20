@@ -207,8 +207,6 @@ export function IskontoFilterBar({
           font-size: 10.5px;
           font-weight: 650;
           color: var(--color-muted);
-          text-transform: uppercase;
-          letter-spacing: 0.05em;
         }
         .iskonto-filterbar .sel {
           min-width: 240px;

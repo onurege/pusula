@@ -291,8 +291,6 @@ export function CityInsights({ cities, region, locale = "tr" }: Props) {
           font-size: 11px;
           font-weight: 700;
           color: var(--color-fg);
-          text-transform: uppercase;
-          letter-spacing: 0.3px;
         }
         .ci-card-meta {
           font-size: 9.5px;

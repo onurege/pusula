@@ -30,7 +30,7 @@ export function PagePlaceholder({
       <header className="flex items-start justify-between gap-4 flex-wrap">
         <div>
           {eyebrow && (
-            <div className="text-[10px] uppercase tracking-wider text-accent font-semibold mb-1">
+            <div className="text-[10px] text-accent font-semibold mb-1">
               {eyebrow}
             </div>
           )}

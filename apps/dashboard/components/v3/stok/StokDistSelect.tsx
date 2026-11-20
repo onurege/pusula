@@ -93,8 +93,6 @@ export function StokDistSelect({ distributors, selectedDistId, locale = "tr" }: 
           font-size: 11px;
           font-weight: 600;
           color: var(--color-muted);
-          text-transform: uppercase;
-          letter-spacing: 0.04em;
         }
         .stok-dist-select .sel {
           flex: 1;

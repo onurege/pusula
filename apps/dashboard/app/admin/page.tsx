@@ -20,7 +20,6 @@ export default function AdminPage() {
         <div
           style={{
             fontSize: 10.5, fontWeight: 600, color: "var(--color-accent)",
-            letterSpacing: "0.06em", textTransform: "uppercase",
           }}
         >
           Admin · İçerik Yönetimi
@@ -60,8 +59,7 @@ export default function AdminPage() {
         <div style={{ maxWidth: 560 }}>
           <div
             style={{
-              fontSize: 10.5, fontWeight: 600, color: "var(--color-accent)",
-              letterSpacing: "0.06em", textTransform: "uppercase", marginBottom: 4,
+              fontSize: 10.5, fontWeight: 600, color: "var(--color-accent)", marginBottom: 4,
             }}
           >
             Veri Yönetimi

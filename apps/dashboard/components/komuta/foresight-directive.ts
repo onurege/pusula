@@ -5,6 +5,7 @@
 import type { CockpitForesightSnapshot } from "@/lib/api";
 import { formatCompact } from "@/components/komuta/format";
 import type { Locale } from "@/lib/i18n";
+import { displayName } from "@/lib/display-case";
 
 export type Horizon = 1 | 3 | 6;
 export type TFn = (key: string, def: string, vars?: Record<string, string | number>) => string;
@@ -87,7 +88,7 @@ export function buildRegionPlans(
         customerCount,
         k,
         volK: top.reduce((a, c) => a + c.monthlyVolume, 0),
-        names: customers.slice(0, 3).map((c) => c.unvan),
+        names: customers.slice(0, 3).map((c) => displayName(c.unvan)),
         minSilentDays: Math.floor(minSilent / 10) * 10,
       };
     }
@@ -168,8 +169,8 @@ export function buildDirectiveLines(
     const urgent = o.urgent
       ? " " +
         T("foresight.dir.stock.urgent", "En acil: {sku} — {dist}, {days}.", {
-          sku: o.urgent.skuName,
-          dist: o.urgent.distName,
+          sku: displayName(o.urgent.skuName),
+          dist: displayName(o.urgent.distName),
           days: o.urgent.days <= 0
             ? T("foresight.dir.stock.today", "bugün")
             : T("foresight.dir.stock.days", "{n} gün", { n: b(o.urgent.days) }),
@@ -206,7 +207,7 @@ export function buildPlainText(
   unit: string,
 ): string {
   const head = T("foresight.dir.copy_head", "{region} — önümüzdeki {h} ay için −{amount} {unit} hacim riski", {
-    region: regionLabel.toLocaleUpperCase(locale === "en" ? "en-US" : "tr-TR"),
+    region: displayName(regionLabel),
     h: horizon,
     amount: formatCompact(plan.riskVol),
     unit,

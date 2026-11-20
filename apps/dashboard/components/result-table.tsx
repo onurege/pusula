@@ -136,7 +136,7 @@ export function ResultTable({ rows, max = 100 }: { rows: Row[]; max?: number }) 
               <th
                 key={c}
                 className={
-                  "font-semibold text-[10px] uppercase tracking-wider text-muted px-4 py-2.5 whitespace-nowrap " +
+                  "font-semibold text-[10px] text-muted px-4 py-2.5 whitespace-nowrap " +
                   (numericFlags[c] ? "text-right" : "text-left")
                 }
               >

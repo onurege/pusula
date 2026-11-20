@@ -50,7 +50,7 @@ export function ManagerBrief({
   return (
     <section className="rounded-2xl border border-accent/40 bg-gradient-to-br from-accent/15 via-accent/5 to-transparent p-6 lg:p-7 h-full flex flex-col gap-5">
       <div className="flex items-baseline justify-between gap-3 flex-wrap">
-        <div className="text-[11px] uppercase tracking-wider text-accent font-semibold">
+        <div className="text-[11px] text-accent font-semibold">
           Yönetici Brifingi
         </div>
         <div className="text-[11px] text-muted tabular-nums">{date}</div>
@@ -70,7 +70,7 @@ export function ManagerBrief({
 
       {warn.length > 0 && (
         <div className="space-y-2">
-          <div className="text-[10px] uppercase tracking-wider text-bad font-semibold">
+          <div className="text-[10px] text-bad font-semibold">
             Dikkat
           </div>
           <ul className="space-y-1.5">
@@ -88,7 +88,7 @@ export function ManagerBrief({
 
       {action.length > 0 && (
         <div className="space-y-2">
-          <div className="text-[10px] uppercase tracking-wider text-good font-semibold">
+          <div className="text-[10px] text-good font-semibold">
             Bugün
           </div>
           <ul className="space-y-1.5">

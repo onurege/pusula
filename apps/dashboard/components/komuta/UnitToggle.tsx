@@ -68,7 +68,7 @@ export function UnitToggle({ locale = "tr" }: { locale?: Locale } = {}) {
         { unit: tenant.volume.short },
       )}
     >
-      <span className="px-2 text-[10.5px] uppercase tracking-wider text-muted font-semibold">
+      <span className="px-2 text-[10.5px] text-muted font-semibold">
         {translate(locale, "unit.label", "Birim")}
       </span>
       {options.map((opt) => {

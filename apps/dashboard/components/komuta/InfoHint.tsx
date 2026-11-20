@@ -139,8 +139,6 @@ export function InfoHint({ title, source, window, base, notes, sql }: Props) {
         .ih-pop-title {
           font-size: 11px;
           color: var(--color-accent);
-          text-transform: uppercase;
-          letter-spacing: 0.5px;
           font-weight: 700;
           margin-bottom: 8px;
         }
@@ -153,8 +151,6 @@ export function InfoHint({ title, source, window, base, notes, sql }: Props) {
         .ih-pop-list dt {
           font-size: 10px;
           color: var(--color-muted-2);
-          text-transform: uppercase;
-          letter-spacing: 0.4px;
           font-weight: 600;
           padding-top: 1px;
         }

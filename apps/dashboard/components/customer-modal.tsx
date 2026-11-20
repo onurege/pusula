@@ -798,7 +798,7 @@ export function CustomerModal({ customer, onClose, locale = "tr" }: Props) {
 
 function SectionHeading({ children }: { children: React.ReactNode }) {
   return (
-    <div className="text-[10px] uppercase tracking-wider text-muted font-semibold mb-2">
+    <div className="text-[10px] text-muted font-semibold mb-2">
       {children}
     </div>
   );
@@ -807,7 +807,7 @@ function SectionHeading({ children }: { children: React.ReactNode }) {
 function KpiTile({ label, value }: { label: string; value: string }) {
   return (
     <div className="rounded-lg border border-border bg-surface p-4 shadow-xs hover:shadow-sm transition-shadow">
-      <div className="text-[10px] uppercase tracking-wider text-muted font-semibold">{label}</div>
+      <div className="text-[10px] text-muted font-semibold">{label}</div>
       <div className="text-2xl font-semibold tracking-tight tabular-nums mt-1.5 leading-none">
         {value}
       </div>
@@ -818,7 +818,7 @@ function KpiTile({ label, value }: { label: string; value: string }) {
 function MiniTile({ label, value }: { label: string; value: string }) {
   return (
     <div className="rounded-md border border-border bg-surface p-3 hover:bg-surface-2/50 transition-colors">
-      <div className="text-[10px] uppercase tracking-wider text-muted font-semibold">{label}</div>
+      <div className="text-[10px] text-muted font-semibold">{label}</div>
       <div className="text-base font-semibold tracking-tight tabular-nums mt-1 leading-none">
         {value}
       </div>
@@ -1121,7 +1121,7 @@ function ReorderGroup<T>({
 
   return (
     <div>
-      <div className={"text-[10px] uppercase tracking-wider font-semibold mb-1.5 " + titleTone}>
+      <div className={"text-[10px] font-semibold mb-1.5 " + titleTone}>
         {title}
       </div>
       {items.length === 0 ? (
@@ -1312,7 +1312,7 @@ function VisitOrderRiskCard({
           <span className={`size-2.5 rounded-full ${s.barCls}`} aria-hidden="true" />
           <span className={`text-base font-semibold ${s.textCls}`}>{label}</span>
         </div>
-        <span className="text-[11px] text-muted uppercase tracking-wide">
+        <span className="text-[11px] text-muted">
           {translate(locale, "customer.vo.model", "Ziyaret + Sipariş Riski")}
         </span>
       </div>
@@ -1368,7 +1368,7 @@ function RiskScoreCard({
     >
       <div className="flex items-baseline justify-between gap-3">
         <div>
-          <div className="text-[10px] uppercase tracking-wider text-muted font-semibold flex items-center">
+          <div className="text-[10px] text-muted font-semibold flex items-center">
             {translate(locale, "customer.risk_score", "Risk Skoru")}
             <InfoHint
               title={translate(locale, "customer.risk_hint.title", "Risk skoru nasıl hesaplanıyor?")}
@@ -1478,7 +1478,7 @@ function ComponentBar({
   return (
     <div>
       <div className="flex items-baseline justify-between gap-2 mb-1">
-        <span className="text-[10.5px] uppercase tracking-wider text-muted font-semibold">
+        <span className="text-[10.5px] text-muted font-semibold">
           {label}
         </span>
         <span
@@ -1550,7 +1550,7 @@ function ForesightDashboard({
       {/* Header */}
       <div className="flex items-start justify-between gap-4">
         <div>
-          <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-accent font-semibold">
+          <div className="flex items-center gap-1.5 text-[10px] text-accent font-semibold">
             <Target size={11} />
             {translate(locale, "customer.foresight.eyebrow", "Foresight · sonraki 14 gün")}
           </div>
@@ -1606,7 +1606,7 @@ function ForesightDashboard({
       {/* Risk banner — kept here for prominence even though inline panel had it */}
       {data.riskFlags.length > 0 && (
         <div className="rounded-lg border border-bad/40 bg-bad/10 p-4 space-y-2">
-          <div className="flex items-center gap-2 text-[10px] uppercase tracking-wider font-semibold text-bad">
+          <div className="flex items-center gap-2 text-[10px] font-semibold text-bad">
             <span className="size-2 rounded-full bg-bad animate-pulse" />
             {translate(locale, "customer.foresight.high_priority_risk", "Yüksek öncelikli risk")}
           </div>
@@ -1632,7 +1632,7 @@ function ForesightDashboard({
       {/* Brief */}
       {data.brief && (
         <div className="rounded-lg border border-border bg-surface p-4">
-          <div className="text-[10px] uppercase tracking-wider text-muted font-semibold mb-2">
+          <div className="text-[10px] text-muted font-semibold mb-2">
             {translate(locale, "customer.foresight.exec_brief", "Yönetici brifi")}
           </div>
           <div className="text-sm leading-relaxed whitespace-pre-wrap">
@@ -1644,7 +1644,7 @@ function ForesightDashboard({
       {/* Actions — first-class block */}
       {data.actions.length > 0 && (
         <div className="rounded-lg border border-accent/40 bg-accent/5 p-4 space-y-3">
-          <div className="text-[10px] uppercase tracking-wider text-accent font-semibold">
+          <div className="text-[10px] text-accent font-semibold">
             {translate(locale, "customer.foresight.this_week", "Bu hafta yapılacak")}
           </div>
           <ol className="space-y-2.5">
@@ -1694,7 +1694,7 @@ function ForesightDashboard({
       {/* Calendar timeline */}
       {data.events.length > 0 && (
         <div className="rounded-lg border border-border bg-surface p-4">
-          <div className="text-[10px] uppercase tracking-wider text-muted font-semibold mb-3">
+          <div className="text-[10px] text-muted font-semibold mb-3">
             {translate(locale, "customer.foresight.calendar_title", "Takvim · sonraki 14 gün")}
           </div>
           <ol className="space-y-2">
@@ -1708,7 +1708,7 @@ function ForesightDashboard({
                 </div>
                 <div className="flex-1 border-l border-border pl-3">
                   <div className="text-sm font-medium leading-tight">{e.name}</div>
-                  <div className="text-[10px] text-muted uppercase tracking-wider mt-0.5">
+                  <div className="text-[10px] text-muted mt-0.5">
                     {e.kind}
                   </div>
                   {e.category_hints && e.category_hints.length > 0 && (
@@ -1734,7 +1734,7 @@ function ForesightDashboard({
       {yoyTop.length > 0 && (
         <div className="rounded-lg border border-border bg-surface p-4">
           <div className="flex items-baseline justify-between mb-3">
-            <div className="text-[10px] uppercase tracking-wider text-muted font-semibold">
+            <div className="text-[10px] text-muted font-semibold">
               {translate(locale, "customer.foresight.yoy_title", "Geçen yıl bu hafta · en üst kalemler")}
             </div>
             <div className="text-xs text-muted">
@@ -1776,13 +1776,13 @@ function ForesightDashboard({
       {/* Dropped categories table */}
       {data.dropped.length > 0 && (
         <div className="rounded-lg border border-border bg-surface p-4">
-          <div className="text-[10px] uppercase tracking-wider text-muted font-semibold mb-3">
+          <div className="text-[10px] text-muted font-semibold mb-3">
             {translate(locale, "customer.foresight.dropped_title", "Düşmüş kategoriler · re-engagement")}
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-xs">
               <thead>
-                <tr className="text-muted text-[10px] uppercase tracking-wider border-b border-border">
+                <tr className="text-muted text-[10px] border-b border-border">
                   <th className="text-left font-medium pb-2 pr-2">{translate(locale, "customer.foresight.col_category", "Kategori")}</th>
                   <th className="text-left font-medium pb-2 px-2">{translate(locale, "customer.foresight.col_priority", "Öncelik")}</th>
                   <th className="text-right font-medium pb-2 px-2">{translate(locale, "customer.foresight.col_past_revenue", "Geçmiş ciro")}</th>
@@ -1813,7 +1813,7 @@ function ForesightDashboard({
       {/* Cohort */}
       {data.cohort.length > 0 && (
         <div className="rounded-lg border border-border bg-surface p-4">
-          <div className="text-[10px] uppercase tracking-wider text-muted font-semibold mb-3">
+          <div className="text-[10px] text-muted font-semibold mb-3">
             {translate(locale, "customer.foresight.cohort_title", "Segment kıyası · aldı, bu hesap almadı")}
           </div>
           <div className="space-y-2.5">
@@ -1901,7 +1901,7 @@ function DashKpi({
             {icon}
           </span>
         )}
-        <div className="text-[10px] uppercase tracking-wider text-muted font-semibold">
+        <div className="text-[10px] text-muted font-semibold">
           {label}
         </div>
       </div>
@@ -1915,20 +1915,20 @@ function DashKpi({
 function UrgencyBadge({ urgency, locale = "tr" }: { urgency: "high" | "medium" | "low"; locale?: Locale }) {
   if (urgency === "high") {
     return (
-      <span className="inline-block text-[9px] uppercase tracking-wider font-bold text-bad bg-bad/15 border border-bad/30 px-1 rounded">
+      <span className="inline-block text-[9px] font-bold text-bad bg-bad/15 border border-bad/30 px-1 rounded">
         {translate(locale, "customer.urgency.high", "Yüksek")}
       </span>
     );
   }
   if (urgency === "medium") {
     return (
-      <span className="inline-block text-[9px] uppercase tracking-wider font-bold text-warn bg-warn/15 border border-warn/30 px-1 rounded">
+      <span className="inline-block text-[9px] font-bold text-warn bg-warn/15 border border-warn/30 px-1 rounded">
         {translate(locale, "customer.urgency.medium", "Orta")}
       </span>
     );
   }
   return (
-    <span className="inline-block text-[9px] uppercase tracking-wider font-bold text-muted bg-muted/15 border border-muted/30 px-1 rounded">
+    <span className="inline-block text-[9px] font-bold text-muted bg-muted/15 border border-muted/30 px-1 rounded">
       {translate(locale, "customer.urgency.low", "Düşük")}
     </span>
   );

@@ -22,6 +22,7 @@ import {
 } from "@/lib/api";
 import { addAction as addWeeklyAction } from "@/components/weekly-actions/store";
 import { t as translate, type Locale } from "@/lib/i18n";
+import { displayName } from "@/lib/display-case";
 
 type Props = {
   region: string | null;
@@ -374,8 +375,6 @@ export function FinanceAgentModal({ region, productGroup, onClose, locale = "tr"
         .fa-eyebrow {
           font-size: 10.5px;
           color: var(--color-accent);
-          text-transform: uppercase;
-          letter-spacing: 0.8px;
           font-weight: 600;
         }
         .fa-title {
@@ -479,8 +478,6 @@ export function FinanceAgentModal({ region, productGroup, onClose, locale = "tr"
         .fa-kpi-label {
           font-size: 9.5px;
           color: var(--color-muted);
-          text-transform: uppercase;
-          letter-spacing: 0.5px;
           font-weight: 700;
         }
         .fa-kpi-val {
@@ -519,8 +516,6 @@ export function FinanceAgentModal({ region, productGroup, onClose, locale = "tr"
         .fa-headline-label {
           font-size: 10px;
           color: var(--color-accent);
-          text-transform: uppercase;
-          letter-spacing: 0.6px;
           font-weight: 700;
           margin-bottom: 6px;
         }
@@ -553,8 +548,6 @@ export function FinanceAgentModal({ region, productGroup, onClose, locale = "tr"
         .fa-headline-meta {
           font-size: 9px;
           color: var(--color-muted-2);
-          text-transform: uppercase;
-          letter-spacing: 0.5px;
           font-weight: 600;
         }
         .fa-headline-name {
@@ -608,8 +601,6 @@ export function FinanceAgentModal({ region, productGroup, onClose, locale = "tr"
         .fa-headline-cmp-lab {
           font-size: 8.5px;
           color: var(--color-muted-2);
-          text-transform: uppercase;
-          letter-spacing: 0.3px;
         }
         .fa-headline-cmp-vs {
           color: var(--color-muted-2);
@@ -912,7 +903,7 @@ function FactorBars({
       <div className="fb-deltas">
         {sorted.slice(0, 6).map((f) => (
           <div key={f.ad} className="fb-delta-row" title={f.ad}>
-            <span className="fb-delta-name">{f.ad}</span>
+            <span className="fb-delta-name">{displayName(f.ad)}</span>
             <span className={`fb-delta-val ${f.delta < 0 ? "neg" : "pos"}`}>
               {f.delta >= 0 ? "+" : ""}
               {fmt(f.delta)}
@@ -941,8 +932,6 @@ const factorBarsCss = `
 .fb-title {
   font-size: 11px;
   color: var(--color-accent);
-  text-transform: uppercase;
-  letter-spacing: 0.6px;
   font-weight: 700;
 }
 .fb-subtitle {
@@ -1029,7 +1018,7 @@ function FactorTable({
           return (
             <div key={f.ad} className="ft-row">
               <div className="ft-row-name" title={f.ad}>
-                {f.ad}
+                {displayName(f.ad)}
               </div>
               <div className={`ft-row-delta ${isNeg ? "neg" : "pos"}`}>
                 {f.delta >= 0 ? "+" : ""}
@@ -1057,8 +1046,6 @@ const factorCss = `
 .ft-title {
   font-size: 10px;
   color: var(--color-accent);
-  text-transform: uppercase;
-  letter-spacing: 0.6px;
   font-weight: 700;
   margin-bottom: 8px;
 }
@@ -1318,8 +1305,6 @@ function HeroSentence({
         style={{
           fontSize: 10,
           color: "var(--color-muted)",
-          textTransform: "uppercase",
-          letterSpacing: "0.6px",
           fontWeight: 700,
         }}
       >
@@ -1368,7 +1353,7 @@ function HeroSentence({
           <>
             {". "}
             {locale === "en" ? "Main driver: " : "Ana etken "}
-            <strong>{sameDirection.ad}</strong> {sameDirection.kind}{" "}
+            <strong>{displayName(sameDirection.ad)}</strong> {sameDirection.kind}{" "}
             <span
               style={{
                 color,
@@ -1465,8 +1450,6 @@ function TopDriversSummary({
         style={{
           fontSize: 10,
           color: "var(--color-accent)",
-          textTransform: "uppercase",
-          letterSpacing: "0.6px",
           fontWeight: 700,
         }}
       >
@@ -1524,8 +1507,6 @@ function TopDriversSummary({
                   style={{
                     fontSize: 9,
                     color: "var(--color-muted-2)",
-                    textTransform: "uppercase",
-                    letterSpacing: "0.5px",
                     fontWeight: 600,
                   }}
                 >
@@ -1554,7 +1535,7 @@ function TopDriversSummary({
                 }}
                 title={it.ad}
               >
-                {it.ad}
+                {displayName(it.ad)}
               </div>
               <div
                 style={{
@@ -1651,7 +1632,7 @@ function HeadlineDrivers({
           >
             <div className="fa-headline-meta">{it.kind}</div>
             <div className="fa-headline-name" title={it.ad}>
-              {it.ad}
+              {displayName(it.ad)}
             </div>
             <div className="fa-headline-stats">
               <span className="fa-headline-delta">

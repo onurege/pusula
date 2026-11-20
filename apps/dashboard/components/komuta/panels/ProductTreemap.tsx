@@ -4,6 +4,7 @@ import { ResponsiveContainer, Tooltip, Treemap } from "recharts";
 import type { KomutaPortfolioRow } from "@/lib/api";
 import { InfoHint } from "../InfoHint";
 import { TREND_LEGEND, trendColor } from "../trend-colors";
+import { displayName } from "@/lib/display-case";
 
 type Props = {
   portfolio: KomutaPortfolioRow[];
@@ -233,7 +234,7 @@ export function ProductTreemap({ portfolio }: Props) {
                         marginBottom: 4,
                       }}
                     >
-                      {item.name}
+                      {displayName(item.name)}
                     </div>
                     <div style={{ color: "var(--color-fg-2)" }}>
                       Tier:{" "}

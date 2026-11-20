@@ -157,8 +157,7 @@ export function SegmentBrandCrossPanel({
           display: flex; align-items: center; justify-content: center;
           gap: 4px;
           text-align: center; padding: 6px 4px;
-          font-size: 10px; color: var(--color-muted);
-          text-transform: uppercase; letter-spacing: 0.4px; font-weight: 600;
+          font-size: 10px; color: var(--color-muted); font-weight: 600;
           border-bottom: 1px solid var(--color-border);
           min-height: 32px;
         }

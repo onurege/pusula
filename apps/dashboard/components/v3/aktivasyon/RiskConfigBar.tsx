@@ -145,7 +145,6 @@ export function RiskConfigBar({ priority, tiersInScope, windowDays, tierCounts, 
         }
         .rcb-title {
           font-size: 11px; font-weight: 600; color: var(--color-muted);
-          text-transform: uppercase; letter-spacing: 0.04em;
           flex-basis: 100%;
         }
         .rcb-field { display: flex; flex-direction: column; gap: 4px; }

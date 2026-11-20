@@ -187,8 +187,6 @@ export function VisitDailyTrendPanel({
         .saha-kpi-mini .lbl {
           font-size: 10px;
           color: var(--color-muted);
-          text-transform: uppercase;
-          letter-spacing: 0.05em;
           font-weight: 600;
         }
         .saha-kpi-mini .val {

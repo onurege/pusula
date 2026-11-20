@@ -2,6 +2,7 @@ import type { KomutaRep, ValueUnit } from "@/lib/api";
 import { getTenantConfig } from "@/lib/tenant";
 import { InfoHint } from "../InfoHint";
 import { Val } from "../format";
+import { displayName } from "@/lib/display-case";
 
 export function RepLeaderboard({
   reps,
@@ -47,7 +48,7 @@ export function RepLeaderboard({
                 {r.rank}
               </div>
               <div>
-                <div className="lb-name">{r.ad}</div>
+                <div className="lb-name">{displayName(r.ad)}</div>
                 {r.distributor && <span className="lb-region">{r.distributor}</span>}
               </div>
               <div className="lb-bar">

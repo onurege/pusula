@@ -48,7 +48,7 @@ export function CardHeader({ children, className }: { children: ReactNode; class
   return (
     <div
       className={cn(
-        "text-[10px] uppercase tracking-wider font-semibold text-muted mb-2",
+        "text-[10px] font-semibold text-muted mb-2",
         className,
       )}
     >

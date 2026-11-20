@@ -112,7 +112,6 @@ export function ActiveCustomersPanel({ data, locale = "tr" }: { data: ActiveCust
         .seg-list { display: flex; flex-direction: column; gap: 6px; }
         .seg-title {
           font-size: 10.5px; font-weight: 600; color: var(--color-muted);
-          letter-spacing: 0.05em; text-transform: uppercase;
           margin-bottom: 4px;
         }
         .seg-empty {

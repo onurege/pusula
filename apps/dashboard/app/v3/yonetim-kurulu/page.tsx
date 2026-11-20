@@ -374,8 +374,6 @@ function KpiTile({
         style={{
           fontSize: 10.5,
           color: "var(--color-muted)",
-          textTransform: "uppercase",
-          letterSpacing: "0.05em",
           fontWeight: 600,
         }}
       >

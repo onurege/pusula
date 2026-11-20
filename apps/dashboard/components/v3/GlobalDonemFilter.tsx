@@ -154,7 +154,6 @@ export function GlobalDonemFilter() {
         }
         .donem-filter .lbl {
           font-size: 11px; font-weight: 600; color: var(--color-muted);
-          text-transform: uppercase; letter-spacing: 0.04em;
         }
         .donem-filter .chips { display: inline-flex; gap: 4px; flex-wrap: wrap; }
         .donem-filter .chip {

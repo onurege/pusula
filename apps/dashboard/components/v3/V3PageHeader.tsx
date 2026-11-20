@@ -64,7 +64,7 @@ export function V3PageHeader({
           __html: `
         .v3-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; margin-bottom: 20px; padding-bottom: 16px; border-bottom: 1px solid var(--color-border); flex-wrap: wrap; }
         .v3-head-main { min-width: 280px; flex: 1; }
-        .v3-eyebrow { display: inline-flex; align-items: center; gap: 6px; font-size: 10.5px; font-weight: 600; color: var(--color-accent); letter-spacing: 0.06em; text-transform: uppercase; }
+        .v3-eyebrow { display: inline-flex; align-items: center; gap: 6px; font-size: 10.5px; font-weight: 600; color: var(--color-accent); }
         .v3-eyebrow-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--color-accent); }
         .v3-title { font-size: 28px; font-weight: 600; color: var(--color-fg); letter-spacing: -0.025em; margin: 4px 0 6px; line-height: 1.15; }
         .v3-desc { font-size: 13.5px; color: var(--color-muted); margin: 0; max-width: 720px; line-height: 1.55; }

@@ -106,8 +106,6 @@ export function V3PlaceholderPage({
           font-weight: 600;
           padding: 3px 8px;
           border-radius: 4px;
-          text-transform: uppercase;
-          letter-spacing: 0.05em;
           flex-shrink: 0;
         }
         .v3-tag-active {

@@ -118,8 +118,6 @@ export function StokDateRange({ from, to, appliedDays }: Props) {
           font-size: 11px;
           font-weight: 600;
           color: var(--color-muted);
-          text-transform: uppercase;
-          letter-spacing: 0.04em;
         }
         .stok-date-range .inp {
           padding: 7px 9px;

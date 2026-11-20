@@ -119,7 +119,7 @@ export default function YetkilerPage() {
   return (
     <div className="v3-page" style={{ padding: "4px 0 24px" }}>
       <header style={{ marginBottom: 20, paddingBottom: 16, borderBottom: "1px solid var(--color-border)" }}>
-        <div style={{ fontSize: 10.5, fontWeight: 600, color: "var(--color-accent)", letterSpacing: "0.06em", textTransform: "uppercase" }}>
+        <div style={{ fontSize: 10.5, fontWeight: 600, color: "var(--color-accent)", }}>
           Admin · Yetkilendirme
         </div>
         <h1 style={{ fontSize: 28, fontWeight: 600, color: "var(--color-fg)", letterSpacing: "-0.025em", margin: "4px 0 6px" }}>

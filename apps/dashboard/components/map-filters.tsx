@@ -161,12 +161,12 @@ export function MapFilters({ facets, customers, count, basePath = "/map", locale
     "w-full bg-surface border border-border rounded-md px-3 h-9 text-sm shadow-xs " +
     "transition-colors focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent/15 " +
     "disabled:opacity-50 disabled:cursor-not-allowed";
-  const labelCls = "text-[10px] uppercase tracking-wider text-muted font-semibold";
+  const labelCls = "text-[10px] text-muted font-semibold";
 
   return (
     <aside className="w-72 shrink-0 border-r border-border bg-surface/60 backdrop-blur p-4 space-y-5 overflow-y-auto">
       <div className="flex items-center justify-between">
-        <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-muted font-semibold">
+        <div className="flex items-center gap-1.5 text-[10px] text-muted font-semibold">
           <Filter size={11} />
           {translate(locale, "map.filters.title", "Filtreler")}
         </div>

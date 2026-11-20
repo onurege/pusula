@@ -135,7 +135,7 @@ export function IskontoBreakdownPanel({
           .iskonto-break-grid { grid-template-columns: 1fr 1.3fr; align-items: start; }
         }
         .iskonto-break-col { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-        .iskonto-break-col-title { font-size: 11px; font-weight: 600; color: var(--color-muted); text-transform: uppercase; letter-spacing: 0.4px; }
+        .iskonto-break-col-title { font-size: 11px; font-weight: 600; color: var(--color-muted); }
 
         .seg-list { display: flex; flex-direction: column; gap: 10px; }
         .seg-row { display: grid; grid-template-columns: 120px 1fr; gap: 12px; align-items: center; }
@@ -151,7 +151,7 @@ export function IskontoBreakdownPanel({
 
         .iskonto-table-wrap { overflow-x: auto; }
         .iskonto-table { width: 100%; border-collapse: collapse; font-size: 11.5px; font-variant-numeric: tabular-nums; }
-        .iskonto-table th { text-align: left; padding: 6px 8px; font-size: 10px; color: var(--color-muted); text-transform: uppercase; letter-spacing: 0.3px; font-weight: 600; border-bottom: 1px solid var(--color-border); white-space: nowrap; }
+        .iskonto-table th { text-align: left; padding: 6px 8px; font-size: 10px; color: var(--color-muted); font-weight: 600; border-bottom: 1px solid var(--color-border); white-space: nowrap; }
         .iskonto-table td { padding: 6px 8px; border-bottom: 1px solid var(--color-border); color: var(--color-fg); }
         .iskonto-table tbody tr:last-child td { border-bottom: none; }
         .iskonto-table th.rank, .iskonto-table td.rank { width: 24px; color: var(--color-muted); }

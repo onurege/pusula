@@ -23,8 +23,6 @@ export const KOMUTA_CSS = `
   align-items: center;
   gap: 6px;
   font-size: 10px;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
   font-weight: 600;
   color: #6366f1;
   background: rgba(99, 102, 241, 0.08);
@@ -193,7 +191,7 @@ export const KOMUTA_CSS = `
 /* KPI STRIP */
 .komuta-root .kpi-strip-wrap { margin-bottom: 14px; }
 .komuta-root .kpi-strip-head { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; padding: 0 2px; }
-.komuta-root .kpi-strip-label { font-size: 10.5px; color: #6366f1; text-transform: uppercase; letter-spacing: 0.6px; font-weight: 700; }
+.komuta-root .kpi-strip-label { font-size: 10.5px; color: #6366f1; font-weight: 700; }
 .komuta-root .kpi-strip { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; }
 .komuta-root .kpi-card {
   background: #ffffff; border: 1px solid #d6d3d1; border-radius: 10px;
@@ -205,8 +203,7 @@ export const KOMUTA_CSS = `
   opacity: 0.6;
 }
 .komuta-root .kpi-label {
-  font-size: 10.5px; color: #78716c; text-transform: uppercase;
-  letter-spacing: 0.6px; font-weight: 500; margin-bottom: 8px;
+  font-size: 10.5px; color: #78716c; font-weight: 500; margin-bottom: 8px;
 }
 .komuta-root .kpi-value { font-size: 26px; font-weight: 700; letter-spacing: -0.6px; color: #1c1917; line-height: 1.1; }
 .komuta-root .kpi-meta { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 11px; flex-wrap: wrap; }
@@ -245,8 +242,7 @@ export const KOMUTA_CSS = `
   border-radius: 6px;
 }
 .komuta-root .map-unplaced-label {
-  font-size: 10px; color: #78716c; text-transform: uppercase;
-  letter-spacing: 0.6px; font-weight: 600; margin-bottom: 8px;
+  font-size: 10px; color: #78716c; font-weight: 600; margin-bottom: 8px;
 }
 .komuta-root .map-unplaced-row {
   display: flex; flex-wrap: wrap; gap: 6px;
@@ -311,7 +307,7 @@ export const KOMUTA_CSS = `
 
 /* CALENDAR SHRED */
 .komuta-root .section-eyebrow {
-  font-size: 10px; color: #a8a29e; text-transform: uppercase; letter-spacing: 0.8px;
+  font-size: 10px; color: #a8a29e;
   margin: 18px 0 8px 4px; font-weight: 600;
 }
 .komuta-root .calendar-track {
@@ -478,7 +474,7 @@ export const KOMUTA_CSS = `
   background: radial-gradient(circle, rgba(99, 102, 241, 0.2) 0%, transparent 70%);
   pointer-events: none;
 }
-.komuta-root .upcoming-eyebrow { font-size: 10.5px; color: #6366f1; text-transform: uppercase; letter-spacing: 0.8px; font-weight: 600; margin-bottom: 6px; position: relative; }
+.komuta-root .upcoming-eyebrow { font-size: 10.5px; color: #6366f1; font-weight: 600; margin-bottom: 6px; position: relative; }
 .komuta-root .upcoming-title { font-size: 22px; font-weight: 700; color: #1c1917; letter-spacing: -0.5px; margin-bottom: 4px; position: relative; }
 .komuta-root .upcoming-date { font-size: 12px; color: #78716c; margin-bottom: 14px; position: relative; }
 .komuta-root .upcoming-stat-grid { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; background: #fafaf9; border: 1px solid #d6d3d1; border-radius: 6px; margin-bottom: 12px; position: relative; }
@@ -492,7 +488,7 @@ export const KOMUTA_CSS = `
 /* MATRIX */
 .komuta-root .matrix-panel { padding: 16px; }
 .komuta-root .matrix-table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
-.komuta-root .matrix-table th { text-align: right; padding: 8px 10px; font-size: 10px; color: #78716c; font-weight: 600; text-transform: uppercase; letter-spacing: 0.4px; border-bottom: 1px solid #d6d3d1; }
+.komuta-root .matrix-table th { text-align: right; padding: 8px 10px; font-size: 10px; color: #78716c; font-weight: 600; border-bottom: 1px solid #d6d3d1; }
 .komuta-root .matrix-table th:first-child { text-align: left; }
 .komuta-root .matrix-table th .sub { display: block; font-size: 9px; color: #a8a29e; font-weight: 500; text-transform: none; letter-spacing: 0; margin-top: 2px; }
 .komuta-root .matrix-table th.current { color: #6366f1; }
@@ -508,7 +504,7 @@ export const KOMUTA_CSS = `
 /* HEATMAP */
 .komuta-root .heatmap-panel { padding: 16px; margin-bottom: 14px; }
 .komuta-root .heatmap-grid { display: grid; gap: 4px; font-size: 11px; }
-.komuta-root .heatmap-grid > .h-head { display: flex; align-items: center; justify-content: center; text-align: center; padding: 6px 4px; font-size: 10px; color: #78716c; text-transform: uppercase; letter-spacing: 0.4px; font-weight: 600; border-bottom: 1px solid #d6d3d1; min-height: 32px; }
+.komuta-root .heatmap-grid > .h-head { display: flex; align-items: center; justify-content: center; text-align: center; padding: 6px 4px; font-size: 10px; color: #78716c; font-weight: 600; border-bottom: 1px solid #d6d3d1; min-height: 32px; }
 .komuta-root .heatmap-grid .h-region { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 6px 6px; min-height: 48px; color: #1c1917; font-weight: 600; font-size: 10.5px; border-bottom: 1px solid #e7e5e4; gap: 2px; overflow: hidden; }
 .komuta-root .heatmap-grid .h-region .reg-sub { font-size: 9px; color: #a8a29e; font-weight: 400; }
 .komuta-root .heatmap-grid .h-cell { display: flex; align-items: center; justify-content: center; padding: 6px 4px; min-height: 48px; text-align: center; font-feature-settings: "tnum"; font-weight: 600; border-bottom: 1px solid #e7e5e4; border-radius: 4px; }
@@ -545,7 +541,7 @@ export const KOMUTA_CSS = `
 /* BRAND PORTFOLIO */
 .komuta-root .brand-portfolio { padding: 16px; }
 .komuta-root .bp-table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
-.komuta-root .bp-table th { text-align: right; padding: 8px 10px; font-size: 10px; color: #78716c; font-weight: 600; text-transform: uppercase; letter-spacing: 0.4px; border-bottom: 1px solid #d6d3d1; }
+.komuta-root .bp-table th { text-align: right; padding: 8px 10px; font-size: 10px; color: #78716c; font-weight: 600; border-bottom: 1px solid #d6d3d1; }
 .komuta-root .bp-table th:first-child { text-align: left; }
 .komuta-root .bp-table th.current { color: #6366f1; }
 .komuta-root .bp-table td { padding: 9px 10px; border-bottom: 1px solid #e7e5e4; font-feature-settings: "tnum"; color: #44403c; }
@@ -562,7 +558,6 @@ export const KOMUTA_CSS = `
 .komuta-root .tier-badge {
   display: inline-block; font-size: 9px; padding: 1px 5px; border-radius: 3px;
   margin-left: 6px; vertical-align: middle; font-weight: 600;
-  letter-spacing: 0.3px; text-transform: uppercase;
   border: 1px solid;
 }
 .komuta-root .tier-luxury {
@@ -595,7 +590,7 @@ export const KOMUTA_CSS = `
   font-size: 16px; color: #ffffff;
 }
 .komuta-root .ai-text { flex: 1; min-width: 0; }
-.komuta-root .ai-title { font-size: 11px; font-weight: 600; color: #6366f1; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 6px; }
+.komuta-root .ai-title { font-size: 11px; font-weight: 600; color: #6366f1; margin-bottom: 6px; }
 .komuta-root .ai-body { font-size: 12.5px; color: #44403c; line-height: 1.6; }
 .komuta-root .ai-body strong { color: #1c1917; }
 .komuta-root .ai-body p { margin-bottom: 8px; }

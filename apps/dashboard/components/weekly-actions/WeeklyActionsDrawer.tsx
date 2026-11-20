@@ -176,7 +176,7 @@ function DrawerHeader({
   return (
     <header className="sticky top-0 z-10 bg-surface/95 backdrop-blur border-b border-border px-5 py-4 flex items-start justify-between gap-4">
       <div>
-        <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-accent font-semibold">
+        <div className="flex items-center gap-1.5 text-[10px] text-accent font-semibold">
           <ClipboardCheck size={11} />
           Demo Journey · Output
         </div>

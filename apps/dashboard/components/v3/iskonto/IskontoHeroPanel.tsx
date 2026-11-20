@@ -79,8 +79,6 @@ export function IskontoHeroPanel({
         .hero-tile .label {
           font-size: 11px;
           color: var(--color-muted);
-          text-transform: uppercase;
-          letter-spacing: 0.06em;
           font-weight: 600;
         }
         .hero-tile .value {

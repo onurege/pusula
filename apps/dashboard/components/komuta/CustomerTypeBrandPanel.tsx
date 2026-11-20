@@ -4,6 +4,7 @@ import { Fragment } from "react";
 import type { KomutaCustomerTypeBrandSnapshot, ValueUnit } from "@/lib/api";
 import { formatCompact, truncate } from "@/components/komuta/format";
 import { t as translate, type Locale } from "@/lib/i18n";
+import { displayName } from "@/lib/display-case";
 
 type Metric = "ciro" | "hacim";
 
@@ -88,8 +89,8 @@ export function CustomerTypeBrandPanel({
             const rowCls = row.isTotal ? " ctb-total-row" : "";
             return (
               <Fragment key={row.musteriTipi}>
-                <div className={`ctb-region${rowCls}`} title={row.musteriTipi}>
-                  {row.musteriTipi}
+                <div className={`ctb-region${rowCls}`} title={displayName(row.musteriTipi)}>
+                  {displayName(row.musteriTipi)}
                 </div>
                 {row.cells.map((cell) => {
                   const v = cell[metric];
@@ -97,7 +98,7 @@ export function CustomerTypeBrandPanel({
                     <div
                       key={cell.marka}
                       className={`ctb-cell ${bucket(v)}${rowCls}`}
-                      title={`${row.musteriTipi} × ${cell.marka}\n${translate(locale, "komuta.metric.ciro", "Ciro")}: ${formatCompact(cell.ciro)} ₺\n${translate(locale, "komuta.metric.hacim", "Hacim")}: ${formatCompact(cell.hacim)} ${volumeShort}`}
+                      title={`${displayName(row.musteriTipi)} × ${displayName(cell.marka)}\n${translate(locale, "komuta.metric.ciro", "Ciro")}: ${formatCompact(cell.ciro)} ₺\n${translate(locale, "komuta.metric.hacim", "Hacim")}: ${formatCompact(cell.hacim)} ${volumeShort}`}
                     >
                       {v > 0 ? formatCompact(v) : ""}
                     </div>
@@ -172,8 +173,6 @@ export function CustomerTypeBrandPanel({
           padding: 6px 4px;
           font-size: 10px;
           color: var(--color-muted);
-          text-transform: uppercase;
-          letter-spacing: 0.4px;
           font-weight: 600;
           border-bottom: 1px solid var(--color-border);
           min-height: 32px;

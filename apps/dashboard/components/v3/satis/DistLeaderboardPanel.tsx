@@ -86,7 +86,7 @@ export function DistLeaderboardPanel({
         .v3-panel-sub { font-size: 12px; color: var(--color-muted); margin-top: 2px; }
         .v3-table-wrap { overflow-x: auto; margin: 0 -4px; }
         .v3-table { width: 100%; border-collapse: collapse; font-size: 12.5px; min-width: 760px; }
-        .v3-table thead th { text-align: left; padding: 8px 10px; font-size: 10.5px; font-weight: 600; color: var(--color-muted); text-transform: uppercase; letter-spacing: 0.04em; border-bottom: 1px solid var(--color-border); }
+        .v3-table thead th { text-align: left; padding: 8px 10px; font-size: 10.5px; font-weight: 600; color: var(--color-muted); border-bottom: 1px solid var(--color-border); }
         .v3-table thead th.num { text-align: right; }
         .v3-table tbody tr { border-bottom: 1px solid var(--color-border); }
         .v3-table tbody tr:hover { background: var(--color-surface-2); }

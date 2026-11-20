@@ -223,8 +223,6 @@ export default async function V3StokTukenmePage({ searchParams }: Props) {
           color: var(--color-muted);
           font-size: 10.5px;
           font-weight: 650;
-          text-transform: uppercase;
-          letter-spacing: 0.04em;
           padding: 9px 12px;
           border-bottom: 1px solid var(--color-border);
           background: var(--color-surface-2);
@@ -407,8 +405,6 @@ function KpiTile({
         style={{
           fontSize: 10.5,
           color: "var(--color-muted)",
-          textTransform: "uppercase",
-          letterSpacing: "0.05em",
           fontWeight: 650,
         }}
       >

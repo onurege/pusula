@@ -91,7 +91,7 @@ export function CoveragePanel({
         )}
         {coverage.segments.length > 0 && (
           <div className="cov-seg-row cov-seg-total">
-            <div className="cov-seg-label">{locale === "en" ? "TOTAL" : "TOPLAM"}</div>
+            <div className="cov-seg-label">{locale === "en" ? "Total" : "Toplam"}</div>
             <div className="num">{coverage.totalAktif.toLocaleString("tr-TR")}</div>
             <div className="num">{coverage.totalZiyaretEdilen.toLocaleString("tr-TR")}</div>
             <div className="cov-seg-bar-wrap">
@@ -121,8 +121,6 @@ export function CoveragePanel({
           font-size: 10px;
           color: var(--color-muted-2);
           font-weight: 600;
-          text-transform: uppercase;
-          letter-spacing: 0.05em;
           border-bottom: 1px solid var(--color-border);
         }
         .cov-seg-row {

@@ -101,10 +101,10 @@ export function NewCustomersPanel({
         .v3-panel-sub { font-size: 12px; color: var(--color-muted); margin-top: 2px; }
         .kpi-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 16px; }
         .kpi-tile { background: var(--color-surface-2); border: 1px solid var(--color-border); border-radius: 8px; padding: 12px 14px; }
-        .kpi-label { font-size: 10.5px; font-weight: 600; color: var(--color-muted); text-transform: uppercase; letter-spacing: 0.05em; }
+        .kpi-label { font-size: 10.5px; font-weight: 600; color: var(--color-muted); }
         .kpi-val { font-size: 22px; font-weight: 700; color: var(--color-fg); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; line-height: 1.15; margin-top: 4px; }
         .kpi-sub { font-size: 11px; color: var(--color-muted-2); margin-top: 2px; }
-        .bars-head { font-size: 10.5px; font-weight: 600; color: var(--color-muted); text-transform: uppercase; letter-spacing: 0.05em; padding-bottom: 6px; border-bottom: 1px solid var(--color-border); margin-bottom: 6px; }
+        .bars-head { font-size: 10.5px; font-weight: 600; color: var(--color-muted); padding-bottom: 6px; border-bottom: 1px solid var(--color-border); margin-bottom: 6px; }
         .v3-bars { display: flex; flex-direction: column; gap: 4px; }
         .bar-row { display: grid; grid-template-columns: 200px 1fr 160px; align-items: center; gap: 12px; padding: 5px 0; font-size: 12.5px; }
         .bar-row:hover { background: var(--color-surface-2); margin: 0 -8px; padding: 5px 8px; border-radius: 6px; }

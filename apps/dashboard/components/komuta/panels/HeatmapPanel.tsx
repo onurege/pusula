@@ -2,6 +2,7 @@ import { Fragment } from "react";
 import type { KomutaHeatmapRow } from "@/lib/api";
 import { InfoHint } from "../InfoHint";
 import { truncate } from "../format";
+import { displayName } from "@/lib/display-case";
 
 export function HeatmapPanel({ heatmap }: { heatmap: KomutaHeatmapRow[] }) {
   if (heatmap.length === 0) return null;
@@ -40,7 +41,7 @@ export function HeatmapPanel({ heatmap }: { heatmap: KomutaHeatmapRow[] }) {
         {heatmap.map((row) => (
           <Fragment key={row.bolge}>
             <div className="h-region">
-              {row.bolge} <span className="reg-sub">{row.distSayisi} distribütör</span>
+              {displayName(row.bolge)} <span className="reg-sub">{row.distSayisi} distribütör</span>
             </div>
             {row.cells.map((cell, i) => {
               const isAnomaly =
@@ -56,7 +57,7 @@ export function HeatmapPanel({ heatmap }: { heatmap: KomutaHeatmapRow[] }) {
                         "data-finance-product-group": cell.grup,
                         role: "button",
                         tabIndex: 0,
-                        title: `${row.bolge} × ${cell.grup} — finans analizini aç`,
+                        title: `${displayName(row.bolge)} × ${displayName(cell.grup)} — finans analizini aç`,
                       }
                     : {})}
                 >

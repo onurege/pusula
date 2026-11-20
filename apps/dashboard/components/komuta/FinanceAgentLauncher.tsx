@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { FinanceAgentModal } from "./FinanceAgentModal";
 import { t as translate, type Locale } from "@/lib/i18n";
+import { displayName } from "@/lib/display-case";
 
 type Region = { bolge: string; deltaPct: number | null };
 
@@ -148,7 +149,7 @@ export function FinanceAgentLauncher({ regions, locale = "tr" }: Props) {
                       setPickerOpen(false);
                     }}
                   >
-                    <span className="fa-picker-name">{r.bolge}</span>
+                    <span className="fa-picker-name">{displayName(r.bolge)}</span>
                     <span className="fa-picker-delta">
                       {d == null
                         ? "—"

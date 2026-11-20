@@ -112,7 +112,7 @@ function buildCsv(
     lines.push(
       csvRow([
         special ? "" : r.rank,
-        r.isTotal ? "TOPLAM" : r.isOther ? "Diğer" : r.marka,
+        r.isTotal ? "Toplam" : r.isOther ? "Diğer" : r.marka,
         special ? "" : r.markaKod,
         fmtNum(r.ciro, 2),
         fmtNum(r.payPct, 1),
@@ -144,7 +144,7 @@ function buildCsv(
       csvRow([
         special ? "" : r.rank,
         special ? "" : r.urunKod,
-        r.isTotal ? "TOPLAM" : r.isOther ? "Diğer" : r.ad,
+        r.isTotal ? "Toplam" : r.isOther ? "Diğer" : r.ad,
         special ? "" : r.marka,
         fmtNum(r.ciro, 2),
         fmtNum(r.miktar),

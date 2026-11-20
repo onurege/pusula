@@ -50,8 +50,6 @@ export default function SetupPage() {
             fontSize: 10.5,
             fontWeight: 600,
             color: "var(--color-accent)",
-            letterSpacing: "0.06em",
-            textTransform: "uppercase",
           }}
         >
           İlk Kurulum
@@ -139,7 +137,7 @@ export default function SetupPage() {
         .ik-msg { font-size: 12.5px; font-weight: 500; }
         .ik-msg.good { color: var(--color-good); }
         .ik-msg.bad { color: var(--color-bad); }
-        .ik-badge { font-size: 9.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; padding: 2px 7px; border-radius: 5px; display: inline-flex; align-items: center; gap: 4px; }
+        .ik-badge { font-size: 9.5px; font-weight: 700; padding: 2px 7px; border-radius: 5px; display: inline-flex; align-items: center; gap: 4px; }
         .ik-badge.good { color: var(--color-good); background: var(--color-good-soft); }
         .ik-badge.bad { color: var(--color-bad); background: var(--color-bad-soft); }
         .ik-current { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 14px 16px; border: 1px solid var(--color-border); border-radius: 9px; background: var(--color-surface-2); margin-bottom: 16px; }

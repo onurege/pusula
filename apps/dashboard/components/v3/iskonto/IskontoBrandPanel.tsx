@@ -154,8 +154,6 @@ export function IskontoBrandPanel({ brands, locale = "tr" }: { brands: BrandRow[
           font-size: 10.5px;
           font-weight: 600;
           color: var(--color-muted);
-          text-transform: uppercase;
-          letter-spacing: 0.04em;
           border-bottom: 1px solid var(--color-border);
         }
         .brand-table thead th.num { text-align: right; }

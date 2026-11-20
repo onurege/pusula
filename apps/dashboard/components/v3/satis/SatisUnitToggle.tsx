@@ -91,8 +91,6 @@ export function SatisUnitToggle() {
         .satis-unit-toggle .lbl {
           padding: 0 8px;
           font-size: 10.5px;
-          text-transform: uppercase;
-          letter-spacing: 0.05em;
           color: var(--color-muted);
           font-weight: 600;
         }

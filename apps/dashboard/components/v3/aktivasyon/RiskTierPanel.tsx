@@ -366,7 +366,7 @@ function VisitOrderRiskTierPanel({
         .rt-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
         .rt-label { color: var(--color-fg); display: inline-flex; align-items: center; gap: 6px; }
         .rt-risk-tag {
-          font-size: 9px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em;
+          font-size: 9px; font-weight: 700;
           color: var(--color-bad, #dc2626);
           background: var(--color-bad-bg, rgba(220,38,38,0.1));
           border-radius: 4px; padding: 1px 5px;
@@ -387,7 +387,6 @@ function VisitOrderRiskTierPanel({
         }
         .rt-guide-title {
           font-size: 11px; font-weight: 600; color: var(--color-muted);
-          text-transform: uppercase; letter-spacing: 0.04em;
           margin-bottom: 8px;
         }
         .rt-guide-grid {
