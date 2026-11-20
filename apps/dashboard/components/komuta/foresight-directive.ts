@@ -218,6 +218,80 @@ export function expectedVolume(
   return monthly * horizon;
 }
 
+export type DensityItem = {
+  key: string;
+  label: string;
+  /** Risk ÷ beklenen hacim, % (1 ondalık). */
+  pct: number;
+  tone: "silent" | "slate";
+  /** Ortalama referans satırı (kesikli). */
+  ref?: boolean;
+};
+
+const densityPct = (q: number, expectedQ: number): number | null =>
+  expectedQ > 0 ? Math.round((q / expectedQ) * 1000) / 10 : null;
+
+/** Azalan sıralı çubuklar; ortalama satırı doğru konuma eklenir, ortalamanın üstü --silent, altı slate. */
+function assembleDensity(
+  entries: { key: string; label: string; pct: number }[],
+  avg: { label: string; pct: number } | null,
+): DensityItem[] {
+  const bars = [...entries].sort((a, b) => b.pct - a.pct);
+  const items: DensityItem[] = bars.map((b) => ({ ...b, tone: avg && b.pct > avg.pct ? "silent" : "slate" }));
+  if (avg) {
+    let at = bars.findIndex((b) => b.pct <= avg.pct);
+    if (at < 0) at = bars.length;
+    items.splice(at, 0, { key: "__avg__", label: avg.label, pct: avg.pct, tone: "slate", ref: true });
+  }
+  return items;
+}
+
+/** Hero: tüm bölgeler + Türkiye ortalaması. Değerler tablodaki GÖRÜNEN toplamlardan. */
+export function regionDensity(
+  snap: CockpitForesightSnapshot, view: RiskView, horizon: Horizon,
+  labelOf: (region: string | null) => string, avgLabel: string,
+): DensityItem[] {
+  const entries: { key: string; label: string; pct: number }[] = [];
+  for (const r of view.rows) {
+    const pct = densityPct(r.totalQ, toQ(expectedVolume(snap, horizon, { regionKey: r.plan.key }), view.scale));
+    if (pct != null) entries.push({ key: r.plan.key, label: labelOf(r.plan.region), pct });
+  }
+  const a = densityPct(view.totalQ, toQ(expectedVolume(snap, horizon), view.scale));
+  return assembleDensity(entries, a != null ? { label: avgLabel, pct: a } : null);
+}
+
+/** Bölge detayı: bölgenin distribütörleri + bölge ortalaması. */
+export function distDensity(
+  snap: CockpitForesightSnapshot, scale: RiskScale, horizon: Horizon,
+  regionKey: string, regionTotalQ: number, dists: DistRiskRow[],
+  labelOf: (name: string) => string, avgLabel: string,
+): DensityItem[] {
+  const entries: { key: string; label: string; pct: number }[] = [];
+  for (const d of dists) {
+    const pct = densityPct(d.totalQ, toQ(expectedVolume(snap, horizon, { distId: d.distId }), scale));
+    if (pct != null) entries.push({ key: String(d.distId), label: labelOf(d.name), pct });
+  }
+  const a = densityPct(regionTotalQ, toQ(expectedVolume(snap, horizon, { regionKey }), scale));
+  return assembleDensity(entries, a != null ? { label: avgLabel, pct: a } : null);
+}
+
+/** Distribütör detayı: distribütör, bölge ortalaması, Türkiye ortalaması (üç çubuk). */
+export function distTriple(
+  snap: CockpitForesightSnapshot, view: RiskView, horizon: Horizon,
+  regionRow: RiskRow, dist: DistRiskRow,
+  labels: { dist: string; region: string; country: string },
+): DensityItem[] {
+  const sc = view.scale;
+  const d = densityPct(dist.totalQ, toQ(expectedVolume(snap, horizon, { distId: dist.distId }), sc));
+  const r = densityPct(regionRow.totalQ, toQ(expectedVolume(snap, horizon, { regionKey: regionRow.plan.key }), sc));
+  const c = densityPct(view.totalQ, toQ(expectedVolume(snap, horizon), sc));
+  const out: DensityItem[] = [];
+  if (d != null) out.push({ key: "dist", label: labels.dist, pct: d, tone: "silent" });
+  if (r != null) out.push({ key: "region", label: labels.region, pct: r, tone: "slate" });
+  if (c != null) out.push({ key: "country", label: labels.country, pct: c, tone: "slate" });
+  return out;
+}
+
 export type DistRiskRow = {
   distId: number;
   name: string;

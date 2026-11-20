@@ -11,7 +11,8 @@ import { formatCompact } from "@/components/komuta/format";
 import { t as translate, type Locale } from "@/lib/i18n";
 import {
   buildDistRows,
-  expectedVolume,
+  distDensity,
+  distTriple,
   buildRiskView,
   fmtQ,
   paretoCount,
@@ -88,7 +89,7 @@ export function ForesightDrill({
         </div>
       </div>
 
-      <ForesightHero snap={snap} view={view} T={T} unit={unit} horizon={horizon} />
+      <ForesightHero snap={snap} view={view} T={T} unit={unit} horizon={horizon} onSelectRegion={onSelect} />
       <ForesightRegionTable
         view={view} T={T} unit={unit} horizon={horizon}
         selectedKey={selectedKey} onSelect={onSelect}
@@ -150,8 +151,15 @@ function RegionDetail({
         lead={T("foresight.summary.lead", "{name} · hacim kaybı riski ({h} ay)", { name: label, h: horizon })}
         tail={T("foresight.hero.tail", "hacim risk altında")}
         totalQ={row.totalQ} silentQ={row.silentQ} stockQ={row.stockQ}
-        expected={expectedVolume(snap, horizon, { regionKey: plan.key })}
-        ratioSub={T("foresight.ratio.sub_region", "{name} bölge hacminin, önümüzdeki {h} ay", { name: label, h: horizon })}
+        density={{
+          title: T("foresight.dens.title_region", "Risk yoğunluğu — {name}", { name: label }),
+          sub: T("foresight.dens.sub_region", "hacim kaybı riskinin distribütörün kendi hacmine oranı ({h} ay)", { h: horizon }),
+          items: distDensity(
+            snap, view.scale, horizon, plan.key, row.totalQ, dists,
+            (n) => displayName(n), T("foresight.dens.avg_region", "Bölge ortalaması"),
+          ),
+          onSelect: (k) => setDistId(Number(k)),
+        }}
         silentSub={T("foresight.part.customers", "{n} müşteri", { n: plan.silent?.customerCount ?? 0 })}
         stockSub={T("foresight.tbl.n_products", "{n} ürün", { n: plan.stock?.skuCount ?? 0 })}
       />
@@ -159,7 +167,7 @@ function RegionDetail({
       <div className="fs-drill">
         <Breadcrumb T={T} regionLabel={label} distName={dist?.name ?? null} setDistId={setDistId} />
         {dist ? (
-          <DistDetail snap={snap} dist={dist} scale={view.scale} T={T} unit={unit} horizon={horizon} />
+          <DistDetail snap={snap} dist={dist} view={view} regionRow={row} regionLabel={label} T={T} unit={unit} horizon={horizon} />
         ) : (
           <DistTable dists={dists} row={row} scale={view.scale} T={T} unit={unit} horizon={horizon} setDistId={setDistId} />
         )}
@@ -255,9 +263,9 @@ function DistTable({
 
 /** Tek distribütör: özet (hero deseni) + iki liste YAN YANA, her biri özetteki parçasının altında. */
 function DistDetail({
-  snap, dist, scale, T, unit, horizon,
+  snap, dist, view, regionRow, regionLabel, T, unit, horizon,
 }: {
-  snap: CockpitForesightSnapshot; dist: DistRiskRow; scale: RiskScale;
+  snap: CockpitForesightSnapshot; dist: DistRiskRow; view: RiskView; regionRow: RiskRow; regionLabel: string;
   T: TFn; unit: string; horizon: Horizon;
 }) {
   const sd = snap.silent.dists.find((d) => d.distId === dist.distId);
@@ -273,12 +281,19 @@ function DistDetail({
   return (
     <>
       <SplitSummary
-        T={T} unit={unit} scale={scale}
+        T={T} unit={unit} scale={view.scale}
         lead={T("foresight.summary.lead", "{name} · hacim kaybı riski ({h} ay)", { name: displayName(dist.name), h: horizon })}
         tail={T("foresight.hero.tail", "hacim risk altında")}
         totalQ={dist.totalQ} silentQ={dist.silentQ} stockQ={dist.stockQ}
-        expected={expectedVolume(snap, horizon, { distId: dist.distId })}
-        ratioSub={T("foresight.ratio.sub_dist", "{name} hacminin, önümüzdeki {h} ay", { name: displayName(dist.name), h: horizon })}
+        density={{
+          title: T("foresight.dens.title", "Risk yoğunluğu"),
+          sub: T("foresight.dens.sub_dist", "hacim kaybı riskinin kendi hacmine oranı ({h} ay)", { h: horizon }),
+          items: distTriple(snap, view, horizon, regionRow, dist, {
+            dist: displayName(dist.name),
+            region: T("foresight.dens.region_avg", "{name} ortalaması", { name: regionLabel }),
+            country: T("foresight.dens.avg_country", "Türkiye ortalaması"),
+          }),
+        }}
         silentSub={T("foresight.part.customers", "{n} müşteri", { n: dist.customerCount })}
         stockSub={T("foresight.tbl.n_products", "{n} ürün", { n: dist.skuCount })}
       />

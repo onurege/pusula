@@ -6,11 +6,11 @@ import type { Locale } from "@/lib/i18n";
 import {
   NO_REGION,
   buildDirectiveLines,
-  expectedVolume,
+  regionDensity,
   buildPlainText,
   fmtQ,
-  toQ,
   type Horizon,
+  type DensityItem,
   type RegionPlan,
   type RiskScale,
   type RiskView,
@@ -77,47 +77,64 @@ function Donut({
   );
 }
 
-const pct1 = (n: number) => (Math.round(n * 10) / 10).toFixed(1);
+const MAX_DENSITY_ROWS = 8;
 
-/** "Toplam hacme oranı": GÖRÜNEN risk ÷ beklenen hacim; toplam % = parçaların % toplamı. */
-function RatioPanel({
-  T, unit, scale, silentQ, stockQ, expectedQ, sub,
-}: {
-  T: TFn; unit: string; scale: RiskScale;
-  silentQ: number; stockQ: number; expectedQ: number; sub: string;
-}) {
-  const label = T("foresight.ratio.label", "Toplam hacme oranı");
-  const pctT = (v: string) => T("foresight.pct", "%{n}", { n: v });
-  const ok = expectedQ > 0;
-  const a = ok ? Math.round((silentQ / expectedQ) * 1000) / 10 : 0;
-  const b = ok ? Math.round((stockQ / expectedQ) * 1000) / 10 : 0;
-  const total = Math.round((a + b) * 10) / 10;
-  const w = (x: number) => Math.min(100, Math.max(0, x));
-  const wa = w(a);
-  const wb = Math.min(w(b), 100 - wa);
+export type DensityData = {
+  title: string;
+  sub: string;
+  items: DensityItem[];
+  /** Satır tıklanınca (ortalama satırı hariç). */
+  onSelect?: (key: string) => void;
+};
+
+/** "Risk yoğunluğu": risk ÷ kendi hacmi — karşılaştırmalı yatay çubuklar. */
+function DensityPanel({ T, data }: { T: TFn; data: DensityData }) {
+  const { items, onSelect } = data;
+  const bars = items.filter((i) => !i.ref);
+  const hidden = Math.max(0, bars.length - MAX_DENSITY_ROWS);
+  const keep = new Set(bars.slice(0, MAX_DENSITY_ROWS).map((i) => i.key));
+  const shown = items.filter((i) => i.ref || keep.has(i.key));
+  const max = Math.max(0, ...items.map((i) => i.pct));
+  const pctT = (n: number) => T("foresight.pct", "%{n}", { n: n.toFixed(1) });
   return (
-    <div className="fs-ratio">
-      <p className="fs-kpi-lead">{label}</p>
-      <p className="fs-ratio-big">{ok ? pctT(pct1(total)) : "—"}</p>
-      <p className="fs-ratio-sub">{sub}</p>
-      {ok && (
-        <>
-          <div
-            className="fs-meter" role="img"
-            aria-label={`${label}: ${pctT(pct1(total))}`}
-          >
-            <span className="fs-meter-silent" style={{ width: `${wa}%` }} />
-            <span className="fs-meter-stock" style={{ width: `${wb}%` }} />
-          </div>
-          <p className="fs-ratio-exp">
-            {T("foresight.ratio.expected", "Beklenen hacim: {x} {unit}", { x: fmtQ(expectedQ, scale), unit })}
-          </p>
-          <p className="fs-ratio-parts">
-            <span className="silent">{T("foresight.hero.chip.silent", "Sessizleşme")} {pctT(pct1(a))}</span>
-            {" · "}
-            <span className="stock">{T("foresight.hero.chip.stock", "Stok-out")} {pctT(pct1(b))}</span>
-          </p>
-        </>
+    <div className="fs-dens">
+      <p className="fs-kpi-lead">{data.title}</p>
+      <p className="fs-dens-sub">{data.sub}</p>
+      {shown.length === 0 ? (
+        <p className="fs-dens-sub">—</p>
+      ) : (
+        <ul className="fs-dens-list">
+          {shown.map((i) => {
+            const w = max > 0 ? Math.max(2, (i.pct / max) * 100) : 0;
+            const inner = (
+              <>
+                <span className="fs-dens-name">
+                  {i.ref ? `${i.label} ${pctT(i.pct)}` : i.label}
+                </span>
+                {i.ref ? (
+                  <span className="fs-dens-refline" aria-hidden="true" />
+                ) : (
+                  <span className="fs-dens-track" aria-hidden="true">
+                    <span className={`fs-dens-fill ${i.tone}`} style={{ width: `${w}%` }} />
+                  </span>
+                )}
+                <span className="fs-dens-val">{i.ref ? "" : pctT(i.pct)}</span>
+              </>
+            );
+            return (
+              <li key={i.key} className={i.ref ? "fs-dens-item ref" : "fs-dens-item"}>
+                {onSelect && !i.ref ? (
+                  <button type="button" className="fs-dens-row" onClick={() => onSelect(i.key)}>{inner}</button>
+                ) : (
+                  <div className="fs-dens-row">{inner}</div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {hidden > 0 && (
+        <p className="fs-dens-more">{T("foresight.dens.more", "+{n} daha", { n: hidden })}</p>
       )}
     </div>
   );
@@ -129,7 +146,7 @@ function RatioPanel({
  */
 export function SplitSummary({
   T, unit, scale, totalQ, silentQ, stockQ, silentSub, stockSub, lead, tail, shownQ, boxed = true,
-  expected, ratioSub,
+  density,
 }: {
   T: TFn; unit: string; scale: RiskScale;
   totalQ: number; silentQ: number; stockQ: number;
@@ -138,9 +155,7 @@ export function SplitSummary({
   /** Hero sayım animasyonu için gösterilen değer (erişilebilir metin her zaman tam değer). */
   shownQ?: number;
   boxed?: boolean;
-  /** Beklenen hacim (ham, ufuk uygulanmış); 0 → oran gösterilmez. */
-  expected: number;
-  ratioSub: string;
+  density: DensityData;
 }) {
   const silentPct = totalQ > 0 ? Math.round((silentQ / totalQ) * 100) : 0;
   const stockPct = totalQ > 0 ? 100 - silentPct : 0;
@@ -187,18 +202,15 @@ export function SplitSummary({
           scale={scale} unit={unit} label={donutLabel}
         />
       </div>
-      <RatioPanel
-        T={T} unit={unit} scale={scale} silentQ={silentQ} stockQ={stockQ}
-        expectedQ={toQ(expected, scale)} sub={ratioSub}
-      />
+      <DensityPanel T={T} data={density} />
       </div>
     </div>
   );
 }
 
 export function ForesightHero({
-  snap, view, T, unit, horizon,
-}: Omit<CommonProps, "locale"> & { snap: CockpitForesightSnapshot; view: RiskView }) {
+  snap, view, T, unit, horizon, onSelectRegion,
+}: Omit<CommonProps, "locale"> & { snap: CockpitForesightSnapshot; view: RiskView; onSelectRegion: (key: string) => void }) {
   const shownQ = useCountUp(view.totalQ, String(horizon));
   return (
     <div className="fs-hero">
@@ -207,8 +219,12 @@ export function ForesightHero({
         totalQ={view.totalQ} silentQ={view.silentQ} stockQ={view.stockQ} shownQ={shownQ}
         lead={T("foresight.hero.lead", "Bu gidişle önümüzdeki {h} ayda", { h: horizon })}
         tail={T("foresight.hero.tail", "hacim risk altında")}
-        expected={expectedVolume(snap, horizon)}
-        ratioSub={T("foresight.ratio.sub_hero", "önümüzdeki {h} ayın beklenen hacminin", { h: horizon })}
+        density={{
+          title: T("foresight.dens.title", "Risk yoğunluğu"),
+          sub: T("foresight.dens.sub_hero", "hacim kaybı riskinin bölgenin kendi hacmine oranı ({h} ay)", { h: horizon }),
+          items: regionDensity(snap, view, horizon, (r) => regionLabelOf(r, T), T("foresight.dens.avg_country", "Türkiye ortalaması")),
+          onSelect: onSelectRegion,
+        }}
         silentSub={T("foresight.part.customers", "{n} müşteri", { n: snap.silent.customerCount })}
         stockSub={T("foresight.part.stock_sub", "{s} ürün · {d} distribütör", {
           s: snap.stockout.skuCount, d: snap.stockout.distCount,

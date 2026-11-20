@@ -20,18 +20,24 @@ export const FORESIGHT_CSS = `
 
 /* Hero */
 .komuta-root .fs-hero { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: 12px; padding: 20px 24px; margin-bottom: 16px; }
+.komuta-root .fs-dens { flex: 1 1 280px; min-width: 260px; display: flex; flex-direction: column; justify-content: center; gap: 4px; padding-left: 32px; border-left: 1px solid var(--color-border); }
+.komuta-root .fs-dens-sub { margin: 0 0 8px; font-size: 12px; color: var(--color-fg-2); }
+.komuta-root .fs-dens-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.komuta-root .fs-dens-row { display: grid; grid-template-columns: minmax(80px, 150px) minmax(0, 1fr) 56px; align-items: center; gap: 12px; width: 100%; padding: 4px 6px; border: 0; border-radius: 6px; background: none; font: inherit; font-size: 12px; color: var(--color-fg); text-align: left; }
+.komuta-root button.fs-dens-row { cursor: pointer; }
+.komuta-root button.fs-dens-row:hover { background: var(--color-surface-2); }
+.komuta-root button.fs-dens-row:focus-visible { outline: 2px solid var(--fs-silent); outline-offset: 1px; }
+.komuta-root .fs-dens-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.komuta-root .fs-dens-track { height: 6px; border-radius: 3px; background: var(--color-surface-2); overflow: hidden; }
+.komuta-root .fs-dens-fill { display: block; height: 100%; border-radius: 3px; }
+.komuta-root .fs-dens-fill.silent { background: var(--fs-silent); }
+.komuta-root .fs-dens-fill.slate { background: var(--fs-slate); opacity: 0.55; }
+.komuta-root .fs-dens-val { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+.komuta-root .fs-dens-item.ref .fs-dens-row { grid-template-columns: auto minmax(0, 1fr) 0; color: var(--color-muted); font-style: italic; }
+.komuta-root .fs-dens-refline { border-top: 1px dashed var(--color-border-strong); height: 0; }
+.komuta-root .fs-dens-more { margin: 4px 0 0; font-size: 12px; color: var(--color-muted); }
 .komuta-root .fs-split { display: flex; flex-wrap: wrap; align-items: stretch; gap: 24px 0; }
 .komuta-root .fs-kpi { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 32px; flex: 0 1 620px; min-width: 0; padding-right: 32px; }
-.komuta-root .fs-ratio { flex: 1 1 260px; min-width: 240px; display: flex; flex-direction: column; justify-content: center; gap: 4px; padding-left: 32px; border-left: 1px solid var(--color-border); }
-.komuta-root .fs-ratio-big { margin: 0; font-size: 32px; font-weight: 600; letter-spacing: -0.5px; line-height: 1.15; color: var(--color-fg); font-variant-numeric: tabular-nums; }
-.komuta-root .fs-ratio-sub { margin: 0; font-size: 12px; color: var(--color-fg-2); }
-.komuta-root .fs-meter { display: flex; height: 8px; margin-top: 12px; border-radius: 4px; overflow: hidden; background: var(--color-surface-2); box-shadow: inset 0 0 0 1px var(--color-border); }
-.komuta-root .fs-meter-silent { background: var(--fs-silent); }
-.komuta-root .fs-meter-stock { background: var(--fs-stock); }
-.komuta-root .fs-ratio-exp { margin: 8px 0 0; font-size: 14px; font-weight: 600; color: var(--color-fg); font-variant-numeric: tabular-nums; }
-.komuta-root .fs-ratio-parts { margin: 0; font-size: 12px; color: var(--color-fg-2); font-variant-numeric: tabular-nums; }
-.komuta-root .fs-ratio-parts .silent { box-shadow: inset 0 -2px 0 var(--fs-silent); }
-.komuta-root .fs-ratio-parts .stock { box-shadow: inset 0 -2px 0 var(--fs-stock); }
 .komuta-root .fs-kpi-card { flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .komuta-root .fs-kpi-lead { margin: 0; font-size: 12px; color: var(--color-muted); }
 .komuta-root .fs-kpi-big { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
@@ -129,7 +135,7 @@ export const FORESIGHT_CSS = `
 @media (max-width: 900px) { .komuta-root .fs-combo }
 @media (max-width: 1100px) {
   .komuta-root .fs-kpi { padding-right: 0; flex-basis: 100%; }
-  .komuta-root .fs-ratio { padding-left: 0; border-left: 0; border-top: 1px solid var(--color-border); padding-top: 16px; flex-basis: 100%; }
+  .komuta-root .fs-dens { padding-left: 0; border-left: 0; border-top: 1px solid var(--color-border); padding-top: 16px; flex-basis: 100%; }
 }
 @media (max-width: 760px) {
   .komuta-root .fs-cards { grid-template-columns: 1fr; }
