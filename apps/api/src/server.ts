@@ -2327,6 +2327,7 @@ async function warmStep(
 
 /** Öngörü warm'ı timeout'u — sessiz-müşteri hacim sorgusu (180g fatura detayı) ölçüme göre. */
 const FORESIGHT_WARM_TIMEOUT_MS = 180_000;
+const V3_PRESET_WARM_TIMEOUT_MS = 300_000;
 
 async function refreshAllSnapshots(
   reason: string,
@@ -2463,8 +2464,12 @@ async function refreshAllSnapshotsInLane(
         if (!r) continue;
         for (const [name, fn] of v3) {
           if (!donemAware.has(name)) continue;
-          await step(`v3 ${name} ${donem}`, () =>
-            fn({ ...merkezOpts, dateFrom: r.from, dateTo: r.to }),
+          // Wide windows (ytd) are much heavier than the 30g default — V3 marka
+          // ytd measured ~123 s cold on Weitnauer — so allow a longer timeout.
+          await step(
+            `v3 ${name} ${donem}`,
+            () => fn({ ...merkezOpts, dateFrom: r.from, dateTo: r.to }),
+            V3_PRESET_WARM_TIMEOUT_MS,
           );
         }
       }
