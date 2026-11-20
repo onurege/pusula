@@ -601,3 +601,120 @@ Tahmin (182K+ fatura/yıl, 3.1 yıl pencere; satır/fatura Pernod'da bilinmiyor,
   için şehir → müşteri eşlemesinin SQL collation'ıyla çıkarılması gerekiyor.
 - **V3 ekranları küpte değil.** Marka ytd hâlâ warm'da 190 sn sürüyor.
 - **SQLite dosyası** her rebuild'de büyüyebilir (82–85 MB, boş sayfalar yeniden kullanılıyor). Ara sıra `VACUUM` önerilir.
+
+---
+
+## 8. Küp format 3 — Pernod ölçeği (4. tur)
+
+**Tetikleyen:** Pernod probu (ana oturum, salt-okuma) 2 612 877 fatura ve 14 778 170 satır
+gösterdi. Bu, Weitnauer'ın 14× faturası ve 33× satırı demek. Format 2'nin fatura×ürün grain'i
+Pernod'da ~0.8 GB SQLite ve yükleme sırasında GB'larca geçici bellek anlamına geliyordu.
+
+### 8.1 Grain kararı (fetcher ihtiyacına göre)
+
+Gözlem: müşteri kimliği **yalnız** KPI'daki distinct müşteri sayımında gerekiyor. Diğer bütün
+paneller müşterinin ya özelliğini (şehir, TBLMUSTERIGRUP kanalı, kırılım, aktiflik) ya da
+yalnız filtre üyeliğini (bölge, kanal) kullanıyor. Bu yüzden müşteri yerine iki profil var:
+
+- **prof** = (TBLMUSTERI'de var mı, BYTDURUM, şehir sınıfı, kanal sınıfı, kırılım sınıfı, fprof). Weitnauer'da 739 adet.
+- **fprof** = (bölge filtre anahtarı, kanal filtre anahtarı). Weitnauer'da 46 adet. Değerler canlı filtre predikatıyla SQL'de hesaplanıyor.
+
+| Tablo | Grain | Ölçüler | Saklama | Kullanan fetcher'lar |
+|---|---|---|---|---|
+| R | gün × dist × temsilci × fprof | fatura sayısı, ürünlü fatura sayısı, DBLNETTUTAR, Σ DBLNETFIYAT, hacim | 1 141 g | KPI ciro/fatura/sepet, scales, monthlyTrend, reps, topDists |
+| P | gün × dist × prof | DBLNETTUTAR, hacim, ürünlü fatura | 735 g | regions, channels, channelMonthly, channelByType |
+| L | gün × dist × fprof × grup × ürün grubu kodu | DBLNETFIYAT, hacim, satır sayısı | 1 141 g | KPI hacim/top grup/detay toplamı, matrix, portfolio, heatmap |
+| B | gün × dist × fprof × kırılım × marka (yalnız aktif müşteri + markalı ürün) | DBLNETFIYAT, miktar, hacim | 370 g | customerTypeBrand |
+| C | (gün, dist, müşteri) varlığı | — | 735 g | KPI distinct müşteri (aktif satış noktası) |
+
+Saklama süresi her tablonun en geniş penceresi artı tampon. Örnek: customerTypeBrand yalnız
+seçili dönemi (≤ 366 g) okuyor, regions geçen yılın aynı dönemini (≤ 731 g), matrix/portfolio
+2 yıl önceyi (≤ 1 136 g).
+
+- **Fatura seviyesi ölçüler** (fatura sayısı, DBLNETTUTAR, sepet) fatura seviyesinde kalıyor. Satır
+  seviyesi ölçüler (DBLNETFIYAT, `volumeUnitExpr` hacmi, miktar) satır seviyesinde.
+  Fetcher'ların karıştırdığı iki taban (ör. scales: fatura ↔ detay oranı) ayrı tutulduğu için
+  parite korunuyor.
+- **9L'de "ürünlü fatura sayısı":** `COUNT(DISTINCT fatura)` (INNER JOIN TBLURUN) ile birebir aynı;
+  ayrıca hangi satırların 9L toplamlarına gireceğini belirliyor.
+- **Ürün grubu filtresi istisnası:** semantik fatura kapsamlı ("o gruptan ürün içeren faturaların
+  TÜM satırları"). Bu, G anahtarlı kopyalar (GR/GP/GL/GB/GC) gerektiriyor ve bunlar doğası gereği
+  ham veri boyutunda: Weitnauer'da 1.09 M satır, oysa ham fatura + satır 0.64 M. Bu yüzden
+  **opsiyonel**:
+  - Tenant ayarı ya da `KOMUTA_CUBE_PRODUCT_FILTER` ile açılıp kapanır.
+  - Ayar yoksa küp penceresindeki fatura sayısı ≤ 1 M ise kendiliğinden açık.
+  - Weitnauer'da açık. Pernod'da kendiliğinden kapalı; orada ürün grubu filtreli Cockpit istekleri MSSQL'e düşer.
+
+### 8.2 Weitnauer: format 2 → format 3
+
+| | Format 2 (fatura × ürün) | Format 3, ürün filtresi açık | **Format 3, ürün filtresi kapalı (Pernod modu)** |
+|---|---:|---:|---:|
+| Küp satırı | 636 K | 1.34 M | **437 K** |
+| SQLite (küp tabloları) | 26 MB | 38 MB | **12 MB** |
+| Kalıcı bellek | 21 MB | 36 MB | **10 MB** |
+| Yükleme süresi / tepe RSS | 423 ms / +167 MB | 511 ms / +124 MB | **124 ms / +42 MB** |
+| Sync | 27 sn | 138–190 sn | 57 sn (tepe RSS +270 MB) |
+| p12 hesabı (tüm paneller, cache'siz) | 69 ms | 18–35 ms | 18–35 ms |
+| Ürün grubu filtreli istek | küpten | küpten (16–40 ms) | MSSQL |
+
+Format 3'te sync daha yavaş: SQL tarafı artık her parçada fatura başı detay toplamını ve
+ürün-özelliği gruplamasını yapıyor; açık modda bir de fatura ∋ G eşlemesi kuruyor. Gece
+warm'ında ve ayrı havuz şeridinde çalıştığı için kullanıcıyı etkilemiyor. Incremental sync ile
+düşürülebilir.
+
+### 8.3 Pernod ölçeğine ölçekleme (ölçülerek)
+
+Weitnauer format 3 küpü SQLite içinde Pernod'un **üst sınır** tahminine göre çoğaltıldı:
+fatura tabloları (R/P/C) ×14, satır tabloları (L/B) ×33. Satır tablolarının gerçek oranı
+muhtemelen ×14–33 arasında, çünkü Pernod'un fatura başına 5.7 satırı aynı grupta birleşiyor.
+Ardından gerçek yükleme ve hesap ölçüldü:
+
+| Pernod üst sınır (sentetik, 9.1 M satır) | Ölçülen | Hedef |
+|---|---:|---:|
+| SQLite (küp tabloları) | 262 MB | — |
+| Kalıcı bellek | **241 MB** | < 400 MB ✓ |
+| Yükleme anında tepe RSS | **+281 MB** | < 1 GB ✓ |
+| Yükleme süresi | 2.4 sn (sync sonrası ön-yükleme, kullanıcı beklemez) | — |
+| İlk hesap (p12, tüm paneller) | **~200 ms** (ısı haritası/KPI/matrix dizi tabanlı optimizasyondan önce 340 ms) | < 500 ms ✓ |
+
+Seçilen yaklaşım bellek içi sütun motoru: akışlı (`iterate`) yükleme ve typed array.
+Alternatif olarak SQLite'ta indeksli agregasyon düşünüldü. p12 matrix/portfolio 3 yıllık
+pencereyi taradığı için Pernod'da bu tarama sorgu başına saniyeler sürerdi; bu yüzden
+seçilmedi.
+
+**Pernod sync tahmini:** Weitnauer'ın 57 sn'si satır oranıyla (×14–33) ve Pernod DB'nin ~5×
+yavaşlığıyla çarpılırsa **~15–60 dk** eder. Sync'teki tepe bellek parça başına satırla orantılı;
+`KOMUTA_CUBE_CHUNK_DAYS` (varsayılan 14) düşürülerek sınırlanabilir. Kesin sayı için Pernod'da
+ilk sync sırasında `[refresh:…] komuta cube ok (…ms)` satırına bakılmalı.
+
+### 8.4 Pernod probe (ana oturum koşacak)
+
+```bash
+MSSQL_ENCRYPT=false DEMO_DATE= NOW_MODE= npx tsx --env-file=/Users/egeusluer/Documents/insider/.env.pernod.local scripts/perf/probe-cube-grain.mts
+```
+
+- `scripts/perf/probe-cube-grain.mts` yalnız `COUNT_BIG(*) FROM (SELECT 1 … GROUP BY <grain>)`
+  sorgusu yapar.
+- Grain ve saklama süreleri format 3 ile birebir aynı. Weitnauer'da ürettiği sayılar gerçek
+  küple eşleşti: R 56 418, P 41 624, L 109 345, C 180 854 aynı; B ±%0.6.
+- Çıktının `summary` satırı taban satır sayısını, ürün filtresi tablolarının satır sayısını ve
+  ölçülen bayt/satır ile kalıcı bellek ve SQLite tahminini verir.
+- G sorguları en pahalısı; Pernod'da dakikalar sürebilir (timeout 15 dk).
+
+### 8.5 Parite (format 3, canlı Weitnauer)
+
+- 21 senaryo × 12 panel. Taze küple: **19 senaryoda tüm paneller birebir aynı**.
+- Kalan 2 senaryoda yalnız ısı haritası karşılaştırılamadı: SQL 120 sn timeout'la boş döndü.
+- Sıcak döngü optimizasyonundan sonra 20 senaryo tekrar doğrulandı.
+- Arada görülen sabit farklar **canlı veri kaymasıydı**. Kanıt: kaynak fatura sayısı koşular
+  arasında 188 983 → 188 986 arttı ve küp yeniden kurulunca farklar kayboldu.
+- `CUBE_PARITY_FAILED` boş.
+- Birim testleri: `komuta-cube.test.ts` 15 test. Mock, fixture'lardan format 3 agregat SQL'ini simüle ediyor; ayrıca tenant bayrağı ve ürün filtresi kapalı mod test ediliyor.
+
+### 8.6 Tenant bayrağı
+
+- `TenantConfig.cockpitCube = { enabled?, productFilter? }` alanı eklendi.
+- **Pernod (`configs/pernod.ts`) bu turda kapalı** (`enabled: false`). Probe sayıları ve ilk prod
+  sync'i doğrulanınca `KOMUTA_CUBE=1` ile ya da config'ten açılabilir.
+- Demo tenant'larda küp daima kapalı.
+- Öncelik sırası: env, sonra tenant config, sonra varsayılan.
