@@ -14,8 +14,8 @@ import {
   YAxis,
   Cell,
 } from "recharts";
+import { fetchFinanceAnalysis } from "@/app/actions/finance";
 import {
-  getFinanceAnalysis,
   type FinanceAnalysis,
   type FinanceFacts,
   type FinanceFactor,
@@ -68,15 +68,15 @@ export function FinanceAgentModal({ region, productGroup, onClose, locale = "tr"
     setData(null);
     setError(null);
     setLoading(true);
-    getFinanceAnalysis(region, {
+    fetchFinanceAnalysis(region, {
       refresh: refreshNonce > 0,
       productGroup,
     })
       .then((res) => {
-        if (mountedRef.current) {
-          setData(res);
-          setLoading(false);
-        }
+        if (!mountedRef.current) return;
+        if (res.ok) setData(res.data);
+        else setError(res.error);
+        setLoading(false);
       })
       .catch((e: unknown) => {
         if (mountedRef.current) {
@@ -96,6 +96,9 @@ export function FinanceAgentModal({ region, productGroup, onClose, locale = "tr"
     return () => window.removeEventListener("keydown", onKey);
   }, [region, onClose]);
 
+  // Hook'lar erken return'lerden ÖNCE — aksi halde region değişince hook sırası bozulur.
+  const pathname = usePathname() ?? "";
+
   if (!region) return null;
   if (typeof document === "undefined") return null;
 
@@ -113,12 +116,11 @@ export function FinanceAgentModal({ region, productGroup, onClose, locale = "tr"
   // basePath URL'den auto-detect: V3 Cockpit'ten açıldıysa /v3/harita'ya,
   // V2 Komuta'dan /v2/harita'ya, aksi /map'e. TurkeyMapPolygon ile aynı
   // kural.
-  const pathname = usePathname() ?? "";
   const mapBase = pathname.startsWith("/v3")
     ? "/v3/harita"
     : pathname.startsWith("/v2")
       ? "/v2/harita"
-      : "/map";
+      : "/v3/harita"; // eski /map sayfası kaldırıldı
   const mapHrefParams = new URLSearchParams();
   if (region) mapHrefParams.set("bolge", region);
   mapHrefParams.set("riskTier", "high");
@@ -179,7 +181,7 @@ export function FinanceAgentModal({ region, productGroup, onClose, locale = "tr"
                 {translate(
                   locale,
                   "komuta.fa.loading",
-                  "Finans agentı çalışıyor — bölge verisi decompose ediliyor, ardından Gemini ile yorum üretilecek...",
+                  "Finans agentı çalışıyor — bölge verisi decompose ediliyor, ardından AI yorumu üretilecek...",
                 )}
               </div>
             </div>
@@ -288,7 +290,7 @@ export function FinanceAgentModal({ region, productGroup, onClose, locale = "tr"
                   Grafik bilgisi yeterli; isteyen detaylı yorumu açar. */}
               <details className="fa-ai-details">
                 <summary className="fa-ai-summary">
-                  💼 {translate(locale, "komuta.fa.ai_details_summary", "Gemini detaylı analiz")}
+                  💼 {translate(locale, "komuta.fa.ai_details_summary", "AI detaylı analiz")}
                   <span className="fa-ai-summary-hint">
                     {translate(locale, "komuta.fa.ai_details_hint", "finans diliyle özet / kök neden / aksiyon")}
                   </span>

@@ -1,24 +1,12 @@
-import {
-  FunctionCallingMode,
-  GoogleGenerativeAI,
-  SchemaType,
-  type Content,
-  type Part,
-  type Tool,
-} from "@google/generative-ai";
+import type Anthropic from "@anthropic-ai/sdk";
+import { CLAUDE_MAX_TOKENS, claudeModel, getClaudeClient } from "./claude.js";
 import { runReadOnly } from "./db.js";
-import { geminiAttempts, generate, isTransientGeminiError } from "./gemini.js";
+import { generate } from "./gemini.js";
 import { formatRetrievalForPrompt, retrieve } from "./retrieve.js";
 import { loadSnapshot } from "./snapshot.js";
 
-let client: GoogleGenerativeAI | null = null;
-function getClient(): GoogleGenerativeAI {
-  if (client) return client;
-  const key = process.env.GEMINI_API_KEY;
-  if (!key) throw new Error("Missing GEMINI_API_KEY");
-  client = new GoogleGenerativeAI(key);
-  return client;
-}
+/** Bir tool çağrısına verilen yanıt (tool_result içeriği olarak JSON'a çevrilir). */
+type FnResponsePart = { functionResponse: { name: string; response: Record<string, unknown> } };
 
 export type AgentStep =
   | { kind: "tool_call"; tool: string; args: Record<string, unknown> }
@@ -164,61 +152,61 @@ B) Müşterinin son N gün **ürün** kırılımı:
 - 6 tool çağrısından sonra hâlâ bitmediyse \`finalize\` ile elindeki en iyi durumu sun.
 `.trim();
 
-const TOOLS: Tool[] = [
+const TOOLS: Anthropic.Tool[] = [
   {
-    functionDeclarations: [
-      {
-        name: "retrieve_schema",
-        description:
-          "Univera şemasından tablo bilgisi getirir. Tablo açıklamaları, kolonlar (tipleriyle), birincil anahtarlar ve 1-hop FK komşuları döner. İki kullanım: (a) `query` ile semantik arama, (b) `tables` parametresine tam isim listesi (örn. ['TBLMSDFATURA','TBLURUN']) verirsen o tabloları doğrudan getirir — kullanıcı promptu zaten tablo adlarını söylediyse bu yolu tercih et.",
-        parameters: {
-          type: SchemaType.OBJECT,
-          properties: {
-            query: {
-              type: SchemaType.STRING,
-              description: "Türkçe veya İngilizce bir iş sorusu / anahtar sözcükler",
-            },
-            tables: {
-              type: SchemaType.ARRAY,
-              items: { type: SchemaType.STRING },
-              description:
-                "Tam tablo adları. Verilirse query yok sayılır ve liste birebir getirilir (case-insensitive eşleşme).",
-            },
-            topK: {
-              type: SchemaType.NUMBER,
-              description: "Semantik arama için döndürülecek tablo sayısı (default 8, en fazla 20)",
-            },
-          },
+    name: "retrieve_schema",
+    description:
+      "Univera şemasından tablo bilgisi getirir. Tablo açıklamaları, kolonlar (tipleriyle), birincil anahtarlar ve 1-hop FK komşuları döner. İki kullanım: (a) `query` ile semantik arama, (b) `tables` parametresine tam isim listesi (örn. ['TBLMSDFATURA','TBLURUN']) verirsen o tabloları doğrudan getirir — kullanıcı promptu zaten tablo adlarını söylediyse bu yolu tercih et.",
+    input_schema: {
+      type: "object",
+      properties: {
+        query: {
+          type: "string",
+          description: "Türkçe veya İngilizce bir iş sorusu / anahtar sözcükler",
+        },
+        tables: {
+          type: "array",
+          items: { type: "string" },
+          description:
+            "Tam tablo adları. Verilirse query yok sayılır ve liste birebir getirilir (case-insensitive eşleşme).",
+        },
+        topK: {
+          type: "number",
+          description: "Semantik arama için döndürülecek tablo sayısı (default 8, en fazla 20)",
         },
       },
-      {
-        name: "run_sql",
-        description:
-          "MSSQL Univera üzerinde tek bir SELECT çalıştırır. Read-only — INSERT/UPDATE/DELETE/DDL reddedilir. Default 500 satır, 60s timeout.",
-        parameters: {
-          type: SchemaType.OBJECT,
-          properties: {
-            sql: { type: SchemaType.STRING },
-          },
-          required: ["sql"],
-        },
+    },
+  },
+  {
+    name: "run_sql",
+    description:
+      "MSSQL Univera üzerinde tek bir SELECT çalıştırır. Read-only — INSERT/UPDATE/DELETE/DDL reddedilir. Default 500 satır, 60s timeout.",
+    input_schema: {
+      type: "object",
+      properties: {
+        sql: { type: "string" },
       },
-      {
-        name: "finalize",
-        description:
-          "Çalışan SQL ve Türkçe brifing hazır olduğunda son sonucu sun. Bu çağrıdan sonra tool döngüsü biter.",
-        parameters: {
-          type: SchemaType.OBJECT,
-          properties: {
-            sql: { type: SchemaType.STRING },
-            brief: { type: SchemaType.STRING },
-          },
-          required: ["sql", "brief"],
-        },
+      required: ["sql"],
+    },
+  },
+  {
+    name: "finalize",
+    description:
+      "Çalışan SQL ve Türkçe brifing hazır olduğunda son sonucu sun. Bu çağrıdan sonra tool döngüsü biter.",
+    input_schema: {
+      type: "object",
+      properties: {
+        sql: { type: "string" },
+        brief: { type: "string" },
       },
-    ],
+      required: ["sql", "brief"],
+    },
   },
 ];
+
+/** Model tool çağırmadan metin dönerse bir kez hatırlatılır (Opus 5.5'te zorunlu tool seçimi yok). */
+const TOOL_NUDGE =
+  "Metin yanıtı verme. Bir tool çağır: retrieve_schema, run_sql veya finalize.";
 
 const MAX_ITERATIONS = 8;
 const RETRIEVE_TOPK_CAP = 20;
@@ -335,9 +323,8 @@ export function checkTablePolicy(referenced: string[]): { ok: true } | { ok: fal
 }
 
 export async function runAgent(userPrompt: string): Promise<AgentResult> {
-  const contents: Content[] = [
-    { role: "user", parts: [{ text: userPrompt }] },
-  ];
+  const messages: Anthropic.MessageParam[] = [{ role: "user", content: userPrompt }];
+  let nudged = false;
   const steps: AgentStep[] = [];
   const retrievedTables = new Set<string>();
   // Tracks every table the agent has seen across all retrieve_schema calls,
@@ -384,27 +371,17 @@ export async function runAgent(userPrompt: string): Promise<AgentResult> {
         });
         // Inject as a fake first model turn → tool result so the model has
         // the schema in context from turn 1 without burning a tool call.
-        contents.push({
-          role: "model",
-          parts: [
-            {
-              text:
-                `Kullanıcı prompt'unda şu tabloları gördüm, şemalarını ön yükledim: ${seeded
-                  .map((t) => t.fullName)
-                  .join(", ")}. Şimdi run_sql ile sorguyu çalıştırıyorum.`,
-            },
-          ],
+        messages.push({
+          role: "assistant",
+          content: `Kullanıcı prompt'unda şu tabloları gördüm, şemalarını ön yükledim: ${seeded
+            .map((t) => t.fullName)
+            .join(", ")}. Şimdi run_sql ile sorguyu çalıştırıyorum.`,
         });
-        contents.push({
+        messages.push({
           role: "user",
-          parts: [
-            {
-              text:
-                `Schema (önyüklendi):\nALLOWED_TABLES = [${[...allowedUpper]
-                  .sort()
-                  .join(", ")}]\n\n${formatRetrievalForPrompt(seedResults)}`,
-            },
-          ],
+          content: `Schema (önyüklendi):\nALLOWED_TABLES = [${[...allowedUpper]
+            .sort()
+            .join(", ")}]\n\n${formatRetrievalForPrompt(seedResults)}`,
         });
       }
     } catch (err) {
@@ -413,55 +390,46 @@ export async function runAgent(userPrompt: string): Promise<AgentResult> {
   }
 
   for (let iter = 0; iter < MAX_ITERATIONS; iter++) {
-    // Retry / fallback inside each agent turn the same way the standalone
-    // generate() helper does — Gemini 503/429 in the middle of an agent loop
-    // would otherwise kill the whole explain flow with no retry.
-    let result: Awaited<ReturnType<ReturnType<GoogleGenerativeAI["getGenerativeModel"]>["generateContent"]>> | null = null;
-    let lastErr: unknown = null;
-    for await (const { model: modelName } of geminiAttempts()) {
-      try {
-        const model = getClient().getGenerativeModel({
-          model: modelName,
-          systemInstruction: AGENT_SYSTEM,
-          tools: TOOLS,
-        });
-        result = await model.generateContent({
-          contents,
-          generationConfig: { temperature: 0.1, maxOutputTokens: 2048 },
-          // Force the model to emit a function call every turn. Without this it
-          // tends to bail out with apologetic Turkish text after one tool error,
-          // which collapses the agent loop. With ANY it must call retrieve_schema,
-          // run_sql, or finalize — never give up by chatting back.
-          toolConfig: {
-            functionCallingConfig: { mode: FunctionCallingMode.ANY },
-          },
-        });
-        break;
-      } catch (err) {
-        lastErr = err;
-        if (!isTransientGeminiError(err)) throw err;
-      }
-    }
-    if (!result) {
-      throw lastErr ?? new Error("Gemini agent turn failed without an error");
+    // SDK 429/5xx/bağlantı hatalarını kendisi yeniden dener (maxRetries 2).
+    const response = await getClaudeClient().messages.create({
+      model: claudeModel(),
+      max_tokens: CLAUDE_MAX_TOKENS,
+      system: AGENT_SYSTEM,
+      tools: TOOLS,
+      messages,
+    });
+    // Düşünme blokları dahil yanıtı olduğu gibi geri ver.
+    messages.push({ role: "assistant", content: response.content });
+
+    if ((response.stop_reason as string) === "refusal") {
+      steps.push({ kind: "give_up", reason: "model isteği yanıtlamadı (refusal)" });
+      break;
     }
 
-    const candidate = result.response.candidates?.[0];
-    const parts = candidate?.content?.parts ?? [];
-    contents.push({ role: "model", parts });
-
-    const functionCalls = parts.filter(
-      (p): p is Part & { functionCall: { name: string; args: Record<string, unknown> } } =>
-        Boolean((p as Part).functionCall),
-    );
+    const functionCalls = response.content
+      .filter((b): b is Anthropic.ToolUseBlock => b.type === "tool_use")
+      .map((b) => ({
+        id: b.id,
+        functionCall: { name: b.name, args: (b.input ?? {}) as Record<string, unknown> },
+      }));
 
     if (functionCalls.length === 0) {
-      const text = parts.map((p) => ("text" in p ? p.text : "")).join("").trim();
+      // Zorunlu tool seçimi yok — bir kez hatırlat, yine metin dönerse vazgeç.
+      if (!nudged) {
+        nudged = true;
+        messages.push({ role: "user", content: TOOL_NUDGE });
+        continue;
+      }
+      const text = response.content
+        .filter((b): b is Anthropic.TextBlock => b.type === "text")
+        .map((b) => b.text)
+        .join("")
+        .trim();
       steps.push({ kind: "give_up", reason: text || "model returned no tool call and no text" });
       break;
     }
 
-    const responseParts: Part[] = [];
+    const responseParts: FnResponsePart[] = [];
     let finalized = false;
 
     for (const call of functionCalls) {
@@ -754,7 +722,17 @@ export async function runAgent(userPrompt: string): Promise<AgentResult> {
 
     if (finalized) break;
 
-    contents.push({ role: "function", parts: responseParts });
+    // Her tool çağrısı tam bir yanıt üretir (sırayla); tümü tek user mesajında döner.
+    const toolResults: Anthropic.ToolResultBlockParam[] = functionCalls.map((call, i) => {
+      const response = responseParts[i]?.functionResponse.response ?? { error: "tool yanıtı üretilmedi" };
+      return {
+        type: "tool_result",
+        tool_use_id: call.id,
+        content: JSON.stringify(response),
+        ...("error" in response ? { is_error: true } : {}),
+      };
+    });
+    messages.push({ role: "user", content: toolResults });
   }
 
   // Loop ended without an explicit finalize. If we have a successful SQL on

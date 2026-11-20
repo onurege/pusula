@@ -1990,13 +1990,17 @@ async function fetchCustomerTypeBrand(
 async function fetchBrief(snap: Omit<KomutaSnapshot, "brief">): Promise<string> {
   const ciroKpi = snap.kpis.find((k) => k.id === "ciro");
   const hacimKpi = snap.kpis.find((k) => k.id === "hacim");
+  // Temsilci/grup değerleri seçili birimde gelir (9L modunda hacim, ₺ değil).
+  const valUnit = snap.unit === "9le" ? (hacimKpi?.unit ?? getTenantConfig().volume.short) : "₺";
+  // Türkçe yüzde: işaret yüzde işaretinden önce ("-%8", "%12").
+  const pctTr = (n: number, digits: number) => `${n < 0 ? "-" : ""}%${Math.abs(n).toFixed(digits)}`;
   const topReps = snap.reps
     .slice(0, 3)
-    .map((r) => `${r.ad} (${formatCompact(r.ciro)} ₺)`)
+    .map((r) => `${r.ad} (${formatCompact(r.ciro)} ${valUnit})`)
     .join(", ");
   const topGroups = snap.matrix
     .slice(0, 3)
-    .map((m) => `${m.grup} (${formatCompact(m.buAy)} ₺${m.yoyPct != null ? `, %${m.yoyPct.toFixed(0)} YoY` : ""})`)
+    .map((m) => `${m.grup} (${formatCompact(m.buAy)} ${valUnit}${m.yoyPct != null ? `, ${pctTr(m.yoyPct, 0)} YoY` : ""})`)
     .join(", ");
   const dropGroups = snap.matrix.filter((m) => (m.yoyPct ?? 0) < -5);
   const sortedRegions = snap.regions
@@ -2027,7 +2031,7 @@ async function fetchBrief(snap: Omit<KomutaSnapshot, "brief">): Promise<string> 
     "Mevsimsel/kampanya/takvim/tatil bağlamı UYDURMA (ör. okul açılışı, bayram, sezon). Bu bir",
     "içki/alkol dağıtım işi; verilmeyen dış etkenlere gönderme yapma. Aksiyon önerisi yalnızca",
     "verideki temsilci/bölge/kategori dinamiğine dayansın (ör. düşen bölgenin temsilcisiyle görüşme).",
-    "Türkçe yaz, sayıları verildiği gibi kullan.",
+    "Türkçe yaz, sayıları ve birimleri verildiği gibi kullan (₺ ciro; hacim birimi verideki gibi, ör. 9L). Negatif yüzdeyi \"-%8\" biçiminde yaz.",
     "",
     "Aşağıdaki SADECE bir BİÇİM örneğidir (senin içeriğin ve sayıların farklı olacak):",
     "<strong>Güçlü kategori:</strong> Macallan 89,3K ₺ ve Bottega 82,7K ₺ günlük cironun %39,7'sini oluşturuyor; talep Ceren Turan'ın 363,2K ₺'lik satışında yoğunlaşıyor.",
@@ -2039,14 +2043,15 @@ async function fetchBrief(snap: Omit<KomutaSnapshot, "brief">): Promise<string> 
 
   const userPrompt = [
     `Bugün: ${currentDate().toLocaleDateString("tr-TR")}.`,
-    `Toplam ciro: ${ciroKpi ? formatCompact(ciroKpi.value) + " ₺" : "?"} (YoY ${ciroKpi?.delta != null ? `%${ciroKpi.delta.toFixed(1)}` : "?"}).`,
-    `Birim hacim: ${hacimKpi ? hacimKpi.value.toLocaleString("tr-TR") : "?"} adet.`,
+    `Toplam ciro: ${ciroKpi ? formatCompact(ciroKpi.value) + " ₺" : "?"} (YoY ${ciroKpi?.delta != null ? pctTr(ciroKpi.delta, 1) : "?"}).`,
+    `Toplam hacim: ${hacimKpi ? `${formatCompact(hacimKpi.value)} ${hacimKpi.unit ?? "adet"}` : "?"}${hacimKpi?.delta != null ? ` (YoY ${pctTr(hacimKpi.delta, 1)})` : ""}.`,
+    `Temsilci ve ürün grubu değerleri: ${valUnit === "₺" ? "ciro (₺)" : `hacim (${valUnit})`}.`,
     `Top 3 ürün grubu: ${topGroups}.`,
     `Top 3 temsilci: ${topReps}.`,
-    `En çok büyüyen bölge: ${topRegion ? `${topRegion.bolge} (%${topRegion.deltaPct?.toFixed(1)})` : "veri yok"}.`,
-    `En çok küçülen bölge: ${bottomRegion ? `${bottomRegion.bolge} (%${bottomRegion.deltaPct?.toFixed(1)})` : "veri yok"}.`,
+    `En çok büyüyen bölge: ${topRegion ? `${topRegion.bolge} (${pctTr(topRegion.deltaPct ?? 0, 1)})` : "veri yok"}.`,
+    `En çok küçülen bölge: ${bottomRegion ? `${bottomRegion.bolge} (${pctTr(bottomRegion.deltaPct ?? 0, 1)})` : "veri yok"}.`,
     dropGroups.length > 0
-      ? `Düşen gruplar: ${dropGroups.map((d) => `${d.grup} (%${d.yoyPct?.toFixed(0)})`).join(", ")}.`
+      ? `Düşen gruplar: ${dropGroups.map((d) => `${d.grup} (${pctTr(d.yoyPct ?? 0, 0)})`).join(", ")}.`
       : "Önemli düşen grup yok.",
     "",
     "Brief:",

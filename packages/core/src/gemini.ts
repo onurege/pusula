@@ -1,4 +1,5 @@
 import { GoogleGenerativeAI } from "@google/generative-ai";
+import { claudeModel, generateClaude, useClaude } from "./claude.js";
 
 let client: GoogleGenerativeAI | null = null;
 
@@ -80,6 +81,10 @@ export async function generate(
   userPrompt: string,
   options: { temperature?: number; maxOutputTokens?: number } = {},
 ): Promise<string> {
+  // Tüm AI analizleri Claude'da; Gemini yalnız AI_PROVIDER=gemini ile.
+  if (useClaude()) {
+    return generateClaude(systemInstruction, userPrompt, { model: claudeModel() });
+  }
   let lastErr: unknown = null;
   for await (const { model: modelName } of geminiAttempts()) {
     try {

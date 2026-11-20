@@ -19,6 +19,7 @@ import { runReadOnly } from "./db.js";
 import { withCache } from "./cache.js";
 import { currentDate, sqlNow } from "./now.js";
 import { distFilterClause, type TenantScope } from "./auth.js";
+import { getRegionBreakdownMeta } from "./tenant/index.js";
 
 const CACHE_DOMAIN = "finance-agent";
 
@@ -45,15 +46,22 @@ function esc(s: string): string {
  */
 async function resolveRegionKod(region: string): Promise<string | null> {
   const escRegion = esc(region);
+  // Bölge tablosu/kolonları tenant'ın bölge kırılımından gelir (Cockpit ısı
+  // haritasıyla aynı kaynak; Pernod'da TBLDISTEKGRUP değil). Meta doğrulanmış
+  // tanımlayıcıdır (tenant/identifier.ts) — SQL'e güvenle interpolate edilir.
+  const meta = getRegionBreakdownMeta();
   const sql = `
     SELECT TOP 1 TXTKOD
-    FROM dbo.TBLDISTEKGRUP
-    WHERE UPPER(LTRIM(RTRIM(TXTAD))) = UPPER(LTRIM(RTRIM('${escRegion}')))
+    FROM dbo.${meta.table}
+    WHERE UPPER(LTRIM(RTRIM(${meta.labelColumn}))) = UPPER(LTRIM(RTRIM('${escRegion}')))
   `;
   const out = await runReadOnly(sql, { limit: 1, timeoutMs: 10_000 });
   const kod = out.rows[0]?.TXTKOD;
   return kod == null ? null : String(kod);
 }
+
+/** TBLDIST üzerindeki bölge kodu kolonu (tenant bölge kırılımı; ör. TXTEKGRUP). */
+const regionCol = (): string => getRegionBreakdownMeta().joinColumn;
 
 // ---------------------------------------------------------------------------
 // Tipler
@@ -157,7 +165,7 @@ async function fetchRegionTotal(
     ${productJoin}
     WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
       AND d.BYTDURUM = 0
-      AND d.TXTEKGRUP = '${escKod}'
+      AND d.${regionCol()} = '${escKod}'
       ${productFilter}
       ${distClause}
       AND (
@@ -212,7 +220,7 @@ async function fetchDistFactors(
     ${productJoin}
     WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
       AND d.BYTDURUM = 0
-      AND d.TXTEKGRUP = '${escKod}'
+      AND d.${regionCol()} = '${escKod}'
       ${productFilter}
       ${distClause}
       AND (
@@ -287,7 +295,7 @@ async function fetchChannelFactors(
     WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
       AND d.BYTDURUM = 0
       AND m.BYTDURUM = 0
-      AND d.TXTEKGRUP = '${escKod}'
+      AND d.${regionCol()} = '${escKod}'
       ${productFilter}
       ${distClause}
       AND (
@@ -362,7 +370,7 @@ async function fetchProductFactors(
       ON ug.TXTKOD = u.TXTURUNGRUPKOD
     WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
       AND d.BYTDURUM = 0
-      AND d.TXTEKGRUP = '${escKod}'
+      AND d.${regionCol()} = '${escKod}'
       ${productFilter}
       ${distClause}
       AND (
@@ -455,7 +463,7 @@ async function fetchCustomerStats(
     ${productJoin}
     WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
       AND d.BYTDURUM = 0
-      AND d.TXTEKGRUP = '${escKod}'
+      AND d.${regionCol()} = '${escKod}'
       ${productFilter}
       ${distClause}
       AND (
@@ -488,7 +496,7 @@ async function fetchCustomerStats(
       ${productJoinForChurn("f", "p")}
       WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
         AND d.BYTDURUM = 0
-        AND d.TXTEKGRUP = '${escKod}'
+        AND d.${regionCol()} = '${escKod}'
         ${productFilterForChurn("p")}
         ${distClause}
         AND f.TRHISLEMTARIHI >= DATEADD(day, -395, ${sqlNow()})
@@ -501,7 +509,7 @@ async function fetchCustomerStats(
       ${productJoinForChurn("f2", "c")}
       WHERE f2.BYTTUR = 0 AND f2.BYTDURUM = 0
         AND d2.BYTDURUM = 0
-        AND d2.TXTEKGRUP = '${escKod}'
+        AND d2.${regionCol()} = '${escKod}'
         ${productFilterForChurn("c")}
         ${distClauseF2}
         AND f2.TRHISLEMTARIHI >= DATEADD(day, -30, ${sqlNow()})
@@ -789,7 +797,8 @@ export async function analyzeRegionAnomaly(
   //     Sonuç rakamları AYNI (aynı bölgeye eşleşir); yalnız SQL şekli değişti.
   // v6: locale desteği — TR/EN Gemini çıktısı ayrı cache satırında tutulur
   //     (aksi halde biri diğerinin dilinde markdown'ını görürdü).
-  const CACHE_VERSION = "v6";
+  // v7: bölge çözümü tenant bölge kırılımından (Pernod: TBLDISTEKGRUP değil).
+  const CACHE_VERSION = "v7";
   // Cache key'e productGroup + scope + locale dahil et — aynı bölge için
   // "tüm gruplar"/"VODKA", merkez/dist ve TR/EN analizleri ayrı cache satırı
   // olmalı.

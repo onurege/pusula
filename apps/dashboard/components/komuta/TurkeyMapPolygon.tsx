@@ -67,7 +67,7 @@ export function TurkeyMapPolygon({ regions, basePath, locale = "tr" }: Props) {
       ? "/v3/harita"
       : pathname.startsWith("/v2")
         ? "/v2/harita"
-        : "/map");
+        : "/v3/harita"); // eski /map sayfası kaldırıldı
   // useEffect içindeki click handler closure'unda sabit kalmasın diye ref'le
   // tut — props değiştikçe handler güncel path'i okur.
   const basePathRef = useRef(effectiveBasePath);

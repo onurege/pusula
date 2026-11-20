@@ -77,11 +77,11 @@ export const FORESIGHT_CSS = `
 .komuta-root .fs-krow-label { font-size: 12px; color: var(--color-muted); }
 .komuta-root .fs-krow-val { font-size: 14px; font-weight: 600; color: var(--color-fg); font-variant-numeric: tabular-nums; }
 .komuta-root .fs-krow-pct, .komuta-root .fs-krow-sub { font-weight: 400; color: var(--color-fg-2); font-size: 12px; }
-.komuta-root .fs-donut { flex: none; width: 132px; height: 132px; }
+.komuta-root .fs-donut { flex: none; width: clamp(148px, 13vw, 196px); height: auto; aspect-ratio: 1; }
 .komuta-root .fs-donut .arc-silent { stroke: var(--fs-silent); }
 .komuta-root .fs-donut .arc-stock { stroke: var(--fs-stock); }
 .komuta-root .fs-donut .track { stroke: var(--color-surface-2); }
-.komuta-root .fs-donut-num { font-size: 16px; font-weight: 600; fill: var(--color-fg); font-variant-numeric: tabular-nums; }
+.komuta-root .fs-donut-num { font-size: 15px; font-weight: 600; fill: var(--color-fg); font-variant-numeric: tabular-nums; }
 .komuta-root .fs-donut-unit { font-size: 11px; fill: var(--color-muted); }
 .komuta-root .fs-summary { background: var(--color-surface-2); border: 1px solid var(--color-border); border-radius: 10px; padding: 16px; }
 .komuta-root .fs-hero-caption { margin: 16px 0 0; font-size: 12px; color: var(--color-muted); }
