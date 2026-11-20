@@ -1,12 +1,13 @@
 "use client";
 
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import type { CockpitForesightSnapshot } from "@/lib/api";
 import type { Locale } from "@/lib/i18n";
 import {
   NO_REGION,
   buildDirectiveLines,
-  regionDensity,
+  regionStack,
+  type StackData,
   buildPlainText,
   fmtQ,
   type Horizon,
@@ -77,65 +78,132 @@ function Donut({
   );
 }
 
-const MAX_DENSITY_ROWS = 8;
+const MAX_ROWS = 10;
 
-export type DensityData = {
-  title: string;
-  sub: string;
-  items: DensityItem[];
-  /** Satır tıklanınca (ortalama satırı hariç). */
-  onSelect?: (key: string) => void;
-};
+/** Distribütör detayı: üç çubuklu karşılaştırma (dist / bölge ort. / Türkiye ort.). */
+export type DensityData = { title: string; sub: string; items: DensityItem[] };
 
-/** "Risk yoğunluğu": risk ÷ kendi hacmi — karşılaştırmalı yatay çubuklar. */
 function DensityPanel({ T, data }: { T: TFn; data: DensityData }) {
-  const { items, onSelect } = data;
-  const bars = items.filter((i) => !i.ref);
-  const hidden = Math.max(0, bars.length - MAX_DENSITY_ROWS);
-  const keep = new Set(bars.slice(0, MAX_DENSITY_ROWS).map((i) => i.key));
-  const shown = items.filter((i) => i.ref || keep.has(i.key));
+  const { items } = data;
   const max = Math.max(0, ...items.map((i) => i.pct));
   const pctT = (n: number) => T("foresight.pct", "%{n}", { n: n.toFixed(1) });
   return (
     <div className="fs-dens">
       <p className="fs-kpi-lead">{data.title}</p>
       <p className="fs-dens-sub">{data.sub}</p>
-      {shown.length === 0 ? (
+      {items.length === 0 ? (
         <p className="fs-dens-sub">—</p>
       ) : (
         <ul className="fs-dens-list">
-          {shown.map((i) => {
-            const w = max > 0 ? Math.max(2, (i.pct / max) * 100) : 0;
-            const inner = (
-              <>
-                <span className="fs-dens-name">
-                  {i.ref ? `${i.label} ${pctT(i.pct)}` : i.label}
+          {items.map((i) => (
+            <li key={i.key} className="fs-dens-item">
+              <div className="fs-dens-row">
+                <span className="fs-dens-name">{i.label}</span>
+                <span className="fs-dens-track" aria-hidden="true">
+                  <span className={`fs-dens-fill ${i.tone}`} style={{ width: `${max > 0 ? Math.max(2, (i.pct / max) * 100) : 0}%` }} />
                 </span>
-                {i.ref ? (
-                  <span className="fs-dens-refline" aria-hidden="true" />
-                ) : (
-                  <span className="fs-dens-track" aria-hidden="true">
-                    <span className={`fs-dens-fill ${i.tone}`} style={{ width: `${w}%` }} />
-                  </span>
-                )}
-                <span className="fs-dens-val">{i.ref ? "" : pctT(i.pct)}</span>
-              </>
-            );
-            return (
-              <li key={i.key} className={i.ref ? "fs-dens-item ref" : "fs-dens-item"}>
-                {onSelect && !i.ref ? (
-                  <button type="button" className="fs-dens-row" onClick={() => onSelect(i.key)}>{inner}</button>
-                ) : (
-                  <div className="fs-dens-row">{inner}</div>
-                )}
-              </li>
-            );
-          })}
+                <span className="fs-dens-val">{pctT(i.pct)}</span>
+              </div>
+            </li>
+          ))}
         </ul>
       )}
-      {hidden > 0 && (
-        <p className="fs-dens-more">{T("foresight.dens.more", "+{n} daha", { n: hidden })}</p>
-      )}
+    </div>
+  );
+}
+
+export type StackPanelData = {
+  title: string;
+  /** "Türkiye ort." / "Bölge ort." etiketi (yoğunluk ortalaması satırı). */
+  avgLabel: string;
+  /** "+N bölge" / "+N distribütör". */
+  moreLabel: (n: number) => string;
+  stack: StackData;
+  footerQ: number;
+  selectedKey?: string | null;
+  onSelect: (key: string) => void;
+};
+
+/** Tek grafik: iki renkli yığılmış çubuk (sessizleşme + stockout) + toplam + yoğunluk. */
+function StackPanel({ T, unit, scale, data }: { T: TFn; unit: string; scale: RiskScale; data: StackPanelData }) {
+  const [sort, setSort] = useState<"vol" | "dens">("vol");
+  const { rows, avgPct } = data.stack;
+  const v = (q: number) => `${fmtQ(q, scale)} ${unit}`;
+  const pctT = (n: number) => T("foresight.pct", "%{n}", { n: n.toFixed(1) });
+  const sorted = useMemo(() => {
+    const r = [...rows];
+    if (sort === "vol") return r.sort((a, b) => b.totalQ - a.totalQ);
+    return r.sort((a, b) => (b.pct ?? -1) - (a.pct ?? -1) || b.totalQ - a.totalQ);
+  }, [rows, sort]);
+  const shown = sorted.slice(0, MAX_ROWS);
+  const hidden = sorted.length - shown.length;
+  const max = Math.max(0, ...rows.map((r) => r.totalQ));
+  const refAt = sort === "dens" && avgPct != null
+    ? (() => { const i = shown.findIndex((r) => (r.pct ?? -1) <= avgPct); return i < 0 ? shown.length : i; })()
+    : -1;
+  const sToggle = (id: "vol" | "dens", text: string) => (
+    <button type="button" aria-pressed={sort === id} onClick={() => setSort(id)}>{text}</button>
+  );
+  const refRow = (
+    <li key="__avg__" className="fs-stk-ref">
+      <span>{data.avgLabel} {avgPct != null ? pctT(avgPct) : ""}</span>
+      <span className="fs-dens-refline" aria-hidden="true" />
+    </li>
+  );
+  const items: React.ReactNode[] = [];
+  shown.forEach((r, i) => {
+    if (i === refAt) items.push(refRow);
+    const w = max > 0 ? Math.max(2, (r.totalQ / max) * 100) : 0;
+    const above = avgPct != null && r.pct != null && r.pct > avgPct;
+    const tip = T("foresight.stk.tip", "Sessizleşme {a} · Stockout {b} · satışa oranı {d}", {
+      a: v(r.silentQ), b: v(r.stockQ), d: r.pct != null ? pctT(r.pct) : "—",
+    });
+    items.push(
+      <li key={r.key}>
+        <button
+          type="button" className={`fs-stk-row${data.selectedKey === r.key ? " open" : ""}`}
+          title={tip} aria-label={`${r.label}: ${tip}`} aria-expanded={data.selectedKey === r.key}
+          aria-controls="fs-detail" onClick={() => data.onSelect(r.key)}
+        >
+          <span className="fs-stk-name">{r.label}</span>
+          <span className="fs-stk-track" aria-hidden="true">
+            <span className="fs-stk-bar" style={{ width: `${w}%` }}>
+              <span className="s" style={{ flexGrow: r.silentQ }} />
+              <span className="o" style={{ flexGrow: r.stockQ }} />
+            </span>
+          </span>
+          <span className="fs-stk-total">{v(r.totalQ)}</span>
+          <span className={`fs-stk-dens${above ? " above" : ""}`}>
+            {r.pct != null ? <>{above && <span aria-hidden="true">▲ </span>}{pctT(r.pct)}</> : "—"}
+          </span>
+          <span className="fs-chev" aria-hidden="true">›</span>
+        </button>
+      </li>,
+    );
+  });
+  if (refAt === shown.length && refAt >= 0) items.push(refRow);
+  return (
+    <div className="fs-dens fs-stk">
+      <div className="fs-stk-head">
+        <p className="fs-kpi-lead">{data.title}</p>
+        <div className="fs-horizon" role="group" aria-label={T("foresight.stk.sort", "Sıralama")}>
+          {sToggle("vol", T("foresight.stk.sort_vol", "Kayıp hacmi"))}
+          {sToggle("dens", T("foresight.stk.sort_dens", "Satışa oranı"))}
+        </div>
+      </div>
+      <p className="fs-stk-legend">
+        <span className="fs-lg silent"><i aria-hidden="true" />{T("foresight.hero.chip.silent", "Sessizleşme")}</span>
+        <span className="fs-lg stock"><i aria-hidden="true" />{T("foresight.hero.chip.stock", "Stockout")}</span>
+        {avgPct != null && (
+          <span className="fs-lg-note">{T("foresight.stk.avg", "% = kaybın kendi satışına oranı · {label} {p}", { label: data.avgLabel, p: pctT(avgPct) })}</span>
+        )}
+      </p>
+      <ul className="fs-dens-list">{items}</ul>
+      {hidden > 0 && <p className="fs-dens-more">{data.moreLabel(hidden)}</p>}
+      <p className="fs-stk-foot">
+        <span>{T("foresight.tbl.total", "Toplam")}</span>
+        <span>{v(data.footerQ)}</span>
+      </p>
     </div>
   );
 }
@@ -146,7 +214,7 @@ function DensityPanel({ T, data }: { T: TFn; data: DensityData }) {
  */
 export function SplitSummary({
   T, unit, scale, totalQ, silentQ, stockQ, silentSub, stockSub, lead, tail, shownQ, boxed = true,
-  density,
+  panel,
 }: {
   T: TFn; unit: string; scale: RiskScale;
   totalQ: number; silentQ: number; stockQ: number;
@@ -155,14 +223,14 @@ export function SplitSummary({
   /** Hero sayım animasyonu için gösterilen değer (erişilebilir metin her zaman tam değer). */
   shownQ?: number;
   boxed?: boolean;
-  density: DensityData;
+  panel: React.ReactNode;
 }) {
   const silentPct = totalQ > 0 ? Math.round((silentQ / totalQ) * 100) : 0;
   const stockPct = totalQ > 0 ? 100 - silentPct : 0;
   const pct = (n: number) => T("foresight.pct", "%{n}", { n });
   const full = `${fmtQ(totalQ, scale)} ${unit}`;
   const silentTitle = T("foresight.silent.title", "Sessizleşen müşteriler");
-  const stockTitle = T("foresight.part.stock", "Stok-out (30 gün)");
+  const stockTitle = T("foresight.part.stock", "Stockout (30 gün)");
   const row = (cls: "silent" | "stock", label: string, q: number, share: number, sub: string) => (
     <div className={`fs-krow ${cls}`}>
       <span className="fs-sw" aria-hidden="true" />
@@ -202,15 +270,25 @@ export function SplitSummary({
           scale={scale} unit={unit} label={donutLabel}
         />
       </div>
-      <DensityPanel T={T} data={density} />
+      {panel}
       </div>
     </div>
   );
 }
 
+export function DistStackPanel({
+  T, unit, scale, data,
+}: { T: TFn; unit: string; scale: RiskScale; data: StackPanelData }) {
+  return <StackPanel T={T} unit={unit} scale={scale} data={data} />;
+}
+export { DensityPanel };
+
 export function ForesightHero({
-  snap, view, T, unit, horizon, onSelectRegion,
-}: Omit<CommonProps, "locale"> & { snap: CockpitForesightSnapshot; view: RiskView; onSelectRegion: (key: string) => void }) {
+  snap, view, T, unit, horizon, onSelectRegion, selectedKey,
+}: Omit<CommonProps, "locale"> & {
+  snap: CockpitForesightSnapshot; view: RiskView;
+  onSelectRegion: (key: string) => void; selectedKey: string | null;
+}) {
   const shownQ = useCountUp(view.totalQ, String(horizon));
   return (
     <div className="fs-hero">
@@ -219,19 +297,25 @@ export function ForesightHero({
         totalQ={view.totalQ} silentQ={view.silentQ} stockQ={view.stockQ} shownQ={shownQ}
         lead={T("foresight.hero.lead", "Bu gidişle önümüzdeki {h} ayda", { h: horizon })}
         tail={T("foresight.hero.tail", "hacim risk altında")}
-        density={{
-          title: T("foresight.dens.title", "Risk yoğunluğu"),
-          sub: T("foresight.dens.sub_hero", "hacim kaybı riskinin bölgenin kendi hacmine oranı ({h} ay)", { h: horizon }),
-          items: regionDensity(snap, view, horizon, (r) => regionLabelOf(r, T), T("foresight.dens.avg_country", "Türkiye ortalaması")),
-          onSelect: onSelectRegion,
-        }}
+        panel={
+          <StackPanel
+            T={T} unit={unit} scale={view.scale}
+            data={{
+              title: T("foresight.stk.regions", "Bölgeler"),
+              avgLabel: T("foresight.stk.avg_country", "Türkiye ort."),
+              moreLabel: (n) => T("foresight.stk.more_regions", "+{n} bölge", { n }),
+              stack: regionStack(snap, view, horizon, (r) => regionLabelOf(r, T)),
+              footerQ: view.totalQ, selectedKey, onSelect: onSelectRegion,
+            }}
+          />
+        }
         silentSub={T("foresight.part.customers", "{n} müşteri", { n: snap.silent.customerCount })}
         stockSub={T("foresight.part.stock_sub", "{s} ürün · {d} distribütör", {
           s: snap.stockout.skuCount, d: snap.stockout.distCount,
         })}
       />
       <p className="fs-hero-caption">
-        {T("foresight.hero.caption", "sessizleşme {h} ay + stok-out 30 gün", { h: horizon })}
+        {T("foresight.hero.caption", "sessizleşme {h} ay + stockout 30 gün", { h: horizon })}
         {snap.stockout.lowConfidenceShare > 0.3 && (
           <span className="fs-note"> · {T("foresight.stock.low_conf", "Stok verisi tahmini — düşük güven")}</span>
         )}
@@ -316,94 +400,5 @@ export function RegionDirective({
 
 export const regionLabelOf = (region: string | null, T: TFn) =>
   region ? displayName(region) : T("foresight.region_undefined", "Bölge tanımsız");
-
-/** Türkiye seviyesi: tüm bölgeler tek yönetici tablosu; satır = detay aç/kapat. */
-export function ForesightRegionTable({
-  view, T, unit, horizon, selectedKey, onSelect,
-}: Omit<CommonProps, "locale"> & {
-  view: RiskView;
-  selectedKey: string | null;
-  onSelect: (key: string) => void;
-}) {
-  const { scale, rows } = view;
-  if (rows.length === 0) return null;
-  const v = (q: number) => `${fmtQ(q, scale)} ${unit}`;
-  return (
-    <div className="fs-tbl-wrap">
-      <table className="fs-rt" aria-label={T("foresight.tbl.aria", "Bölge bazında risk")}>
-        <thead>
-          <tr>
-            <th scope="col">{T("foresight.col.region", "Bölge")}</th>
-            <th scope="col" className="num">{T("foresight.tbl.risk", "Hacim kaybı riski ({h} ay)", { h: horizon })}</th>
-            <th scope="col" className="num">{T("foresight.hero.chip.silent", "Sessizleşme")}</th>
-            <th scope="col" className="num">{T("foresight.hero.chip.stock", "Stok-out")}</th>
-            <th scope="col">{T("foresight.tbl.priority", "Öncelik")}</th>
-            <th scope="col"><span className="fs-sr">{T("foresight.dir.detail", "Detay")}</span></th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r) => {
-            const open = selectedKey === r.plan.key;
-            const label = regionLabelOf(r.plan.region, T);
-            const w = view.maxRowQ > 0 ? Math.max(2, (r.totalQ / view.maxRowQ) * 100) : 0;
-            return (
-              <tr key={r.plan.key} className={open ? "open" : undefined} onClick={() => onSelect(r.plan.key)}>
-                <th scope="row">
-                  <button
-                    type="button"
-                    className="fs-rowbtn"
-                    aria-expanded={open}
-                    aria-controls="fs-detail"
-                    onClick={(e) => { e.stopPropagation(); onSelect(r.plan.key); }}
-                  >
-                    {label}
-                  </button>
-                </th>
-                <td className="num">
-                  <span className="fs-riskcell">
-                    <span className="fs-riskbar" aria-hidden="true"><span style={{ width: `${w}%` }} /></span>
-                    <span className="fs-riskval">{v(r.totalQ)}</span>
-                  </span>
-                </td>
-                <td className="num">
-                  {r.plan.silent ? (
-                    <>
-                      {v(r.silentQ)}
-                      <span className="fs-cellsub"> · {T("foresight.part.customers", "{n} müşteri", { n: r.plan.silent.customerCount })}</span>
-                    </>
-                  ) : "—"}
-                </td>
-                <td className="num">
-                  {r.plan.stock ? (
-                    <>
-                      {v(r.stockQ)}
-                      <span className="fs-cellsub"> · {T("foresight.tbl.n_products", "{n} ürün", { n: r.plan.stock.skuCount })}</span>
-                    </>
-                  ) : "—"}
-                </td>
-                <td className="fs-prio">
-                  {r.plan.silent
-                    ? T("foresight.tbl.priority_val", "{k} müşteri = %80", { k: r.plan.silent.k })
-                    : "—"}
-                </td>
-                <td className="fs-chev" aria-hidden="true">›</td>
-              </tr>
-            );
-          })}
-        </tbody>
-        <tfoot>
-          <tr>
-            <th scope="row">{T("foresight.tbl.total", "Toplam")}</th>
-            <td className="num"><span className="fs-riskcell"><span className="fs-riskval">{v(view.totalQ)}</span></span></td>
-            <td className="num">{v(view.silentQ)}</td>
-            <td className="num">{v(view.stockQ)}</td>
-            <td />
-            <td />
-          </tr>
-        </tfoot>
-      </table>
-    </div>
-  );
-}
 
 export { NO_REGION };

@@ -33,7 +33,30 @@ export const FORESIGHT_CSS = `
 .komuta-root .fs-dens-fill.silent { background: var(--fs-silent); }
 .komuta-root .fs-dens-fill.slate { background: var(--fs-slate); opacity: 0.55; }
 .komuta-root .fs-dens-val { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
-.komuta-root .fs-dens-item.ref .fs-dens-row { grid-template-columns: auto minmax(0, 1fr) 0; color: var(--color-muted); font-style: italic; }
+.komuta-root .fs-chev { color: var(--color-muted); font-size: 18px; line-height: 1; text-align: right; }
+.komuta-root .fs-stk-row.open .fs-chev { color: var(--fs-silent); }
+.komuta-root .fs-stk { flex-basis: 380px; min-width: 320px; }
+.komuta-root .fs-stk-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.komuta-root .fs-stk-head .fs-kpi-lead { font-weight: 600; }
+.komuta-root .fs-stk-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin: 4px 0 8px; font-size: 12px; color: var(--color-fg-2); }
+.komuta-root .fs-lg { display: inline-flex; align-items: center; gap: 6px; }
+.komuta-root .fs-lg i { width: 10px; height: 10px; border-radius: 3px; background: var(--fs-silent); }
+.komuta-root .fs-lg.stock i { background: var(--fs-stock); }
+.komuta-root .fs-lg-note { color: var(--color-muted); }
+.komuta-root .fs-stk-row { display: grid; grid-template-columns: minmax(70px, 120px) minmax(60px, 1fr) 76px 64px 14px; align-items: center; gap: 12px; width: 100%; padding: 8px 8px; border: 0; border-radius: 8px; background: none; font: inherit; font-size: 13px; color: var(--color-fg); text-align: left; cursor: pointer; }
+.komuta-root .fs-stk-row:hover, .komuta-root .fs-stk-row.open { background: var(--color-surface-2); }
+.komuta-root .fs-stk-row:focus-visible { outline: 2px solid var(--fs-silent); outline-offset: 1px; }
+.komuta-root .fs-stk-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.komuta-root .fs-stk-track { height: 8px; border-radius: 4px; background: var(--color-surface-2); overflow: hidden; }
+.komuta-root .fs-stk-bar { display: flex; height: 100%; gap: 1px; border-radius: 4px; overflow: hidden; }
+.komuta-root .fs-stk-bar .s { background: var(--fs-silent); flex-basis: 0; }
+.komuta-root .fs-stk-bar .o { background: var(--fs-stock); flex-basis: 0; }
+.komuta-root .fs-stk-total { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.komuta-root .fs-stk-dens { text-align: right; font-variant-numeric: tabular-nums; color: var(--color-muted); white-space: nowrap; }
+.komuta-root .fs-stk-dens.above { color: var(--fs-silent); font-weight: 700; }
+.komuta-root .fs-stk-ref { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 12px; padding: 2px 8px; font-size: 12px; font-style: italic; color: var(--color-muted); }
+.komuta-root .fs-stk-foot { display: flex; justify-content: space-between; margin: 8px 0 0; padding: 8px 8px 0; border-top: 1px solid var(--color-border); font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+@media (max-width: 760px) { .komuta-root .fs-stk-row { grid-template-columns: minmax(60px, 90px) minmax(40px, 1fr) 70px 14px; } .komuta-root .fs-stk-dens { display: none; } }
 .komuta-root .fs-dens-refline { border-top: 1px dashed var(--color-border-strong); height: 0; }
 .komuta-root .fs-dens-more { margin: 4px 0 0; font-size: 12px; color: var(--color-muted); }
 .komuta-root .fs-split { display: flex; flex-wrap: wrap; align-items: stretch; gap: 24px 0; }
@@ -61,26 +84,6 @@ export const FORESIGHT_CSS = `
 .komuta-root .fs-note { color: var(--color-muted); }
 
 /* Bölge tablosu */
-.komuta-root .fs-tbl-wrap { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: 12px; overflow-x: auto; }
-.komuta-root .fs-rt { width: 100%; min-width: 720px; border-collapse: collapse; font-size: 14px; }
-.komuta-root .fs-rt th, .komuta-root .fs-rt td { padding: 12px 16px; text-align: left; vertical-align: middle; border-bottom: 1px solid var(--color-border); color: var(--color-fg); font-weight: 400; }
-.komuta-root .fs-rt thead th { font-size: 12px; font-weight: 600; color: var(--color-muted); padding-top: 12px; padding-bottom: 8px; }
-.komuta-root .fs-rt .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.komuta-root .fs-rt tbody tr { cursor: pointer; }
-.komuta-root .fs-rt tbody tr:hover, .komuta-root .fs-rt tbody tr.open { background: var(--color-surface-2); }
-.komuta-root .fs-rt tbody th { font-weight: 600; }
-.komuta-root .fs-rt tbody .fs-rowbtn { font-size: 14px; }
-.komuta-root .fs-rt tfoot th, .komuta-root .fs-rt tfoot td { font-weight: 600; border-bottom: 0; background: var(--color-surface-2); }
-.komuta-root .fs-riskcell { display: inline-flex; align-items: center; justify-content: flex-end; gap: 12px; }
-.komuta-root .fs-riskbar { width: 72px; height: 4px; border-radius: 2px; background: var(--color-surface-2); overflow: hidden; flex: none; }
-.komuta-root .fs-rt tbody .fs-riskbar { background: var(--color-border); }
-.komuta-root .fs-riskbar > span { display: block; height: 100%; border-radius: 2px; background: var(--fs-silent); opacity: 0.75; }
-.komuta-root .fs-riskval { min-width: 72px; text-align: right; font-weight: 600; }
-.komuta-root .fs-cellsub { color: var(--color-muted); font-size: 12px; }
-.komuta-root .fs-prio { color: var(--color-fg-2); white-space: nowrap; }
-.komuta-root .fs-chev { width: 24px; text-align: right; color: var(--color-muted); font-size: 18px; line-height: 1; transition: transform 0.15s ease; }
-.komuta-root .fs-rt tr.open .fs-chev { transform: rotate(90deg); color: var(--fs-silent); }
-@media (prefers-reduced-motion: reduce) { .komuta-root .fs-chev { transition: none; } }
 
 /* Detay paneli (talep üzerine) */
 .komuta-root .fs-detail { margin-top: 12px; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: 12px; padding: 20px 24px; scroll-margin-top: 12px; display: flex; flex-direction: column; gap: 16px; }
@@ -95,7 +98,6 @@ export const FORESIGHT_CSS = `
 .komuta-root .fs-btn:hover { border-color: var(--color-border-strong); color: var(--color-fg); }
 .komuta-root .fs-btn.primary { background: transparent; color: var(--fs-silent); border-color: var(--fs-silent); }
 .komuta-root .fs-btn.primary:hover { background: var(--fs-slate-soft); }
-.komuta-root .fs-inner { border-radius: 10px; }
 .komuta-root .fs-combo { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; margin-top: 16px; }
 .komuta-root .fs-col { min-width: 0; overflow-x: auto; }
 .komuta-root .fs-sub2 { display: block; font-size: 12px; font-weight: 400; color: var(--color-muted); margin-top: 2px; }
