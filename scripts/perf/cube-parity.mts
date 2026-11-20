@@ -107,6 +107,22 @@ const scenarios: Scenario[] = [
   { name: `p12 9L kanal=${kanal}`, opts: { ...base, unit: "9le", kanal } },
   { name: `30g tek dist (${narrow[0]})`, opts: { ...base, periodDays: 30, distId: narrow[0] } },
 ];
+if (args.includes("--extended")) {
+  const bolge2 = facets.bolgeler[1]?.kod ?? bolge;
+  const kanal2 = facets.kanallar[1]?.kod ?? kanal;
+  const urun2 = facets.urunGruplari[1]?.kod ?? urunGrup;
+  const ytdDays = (await import("../../packages/core/src/index.js")).periyotToPeriodDays("ytd");
+  scenarios.push(
+    { name: "ytd TL", opts: { ...base, periodDays: ytdDays } },
+    { name: `p12 9L bölge=${bolge}`, opts: { ...base, unit: "9le", bolge } },
+    { name: `p6 9L ürün=${urunGrup}`, opts: { ...base, unit: "9le", periodDays: 180, urunGrup } },
+    { name: `p3 bölge+kanal+ürün`, opts: { ...base, periodDays: 90, bolge: bolge2, kanal: kanal2, urunGrup: urun2 } },
+    { name: `30g kanal=${kanal2}`, opts: { ...base, periodDays: 30, kanal: kanal2 } },
+    { name: `p12 ürün=${urun2} reel`, opts: { ...base, urunGrup: urun2, reelTL: true } },
+    { name: `p6 9L dar scope + bölge=${bolge2}`, opts: { ...base, unit: "9le", periodDays: 180, allowedDistKods: narrow, bolge: bolge2 } },
+    { name: "p12 EN locale", opts: { ...base, locale: "en" } },
+  );
+}
 
 type Result = { scenario: string; sqlMs: number; cubeMs: number; panels: Record<Panel, string[]> };
 const results: Result[] = [];
