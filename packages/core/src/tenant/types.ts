@@ -375,4 +375,14 @@ export type TenantConfig = {
    * (Pernod, Wietnauer) bu flag'i almaz → normal MSSQL auth + refresh.
    */
   demoData?: boolean;
+  /**
+   * Cockpit fact küpü (packages/core/src/komuta-cube.ts). Varsayılan: açık;
+   * ürün grubu filtresi tabloları fatura sayısı eşiğinin altında açık.
+   * Env `KOMUTA_CUBE=0|1` ve `KOMUTA_CUBE_PRODUCT_FILTER=0|1` bu ayarı ezer.
+   */
+  cockpitCube?: {
+    enabled?: boolean;
+    /** Ürün grubu filtresi (fatura-kapsamlı) için G-anahtarlı tablolar. */
+    productFilter?: boolean;
+  };
 };

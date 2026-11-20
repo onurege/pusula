@@ -2253,7 +2253,7 @@ export type KomutaFacets = {
  * kullanır. normalizeProvince JS'te olduğu için şehir eşlemesi burada (SQL değil)
  * yapılır — distinct şehir listesi çekilip region master'a göre gruplanır. Cache'li.
  */
-async function getRegionCityMap(): Promise<Map<string, string[]>> {
+export async function getRegionCityMap(): Promise<Map<string, string[]>> {
   const result = await withCache<[string, string[]][]>(
     CACHE_DOMAIN,
     "region-city-map-v1",

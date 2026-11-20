@@ -124,6 +124,10 @@ if (args.includes("--extended")) {
   );
 }
 
+// --only a,b → run scenarios whose name contains any of the substrings.
+const only = args.includes("--only") ? args[args.indexOf("--only") + 1]!.split(",") : null;
+if (only) scenarios.splice(0, scenarios.length, ...scenarios.filter((sc) => only.some((o) => sc.name.includes(o))));
+
 type Result = { scenario: string; sqlMs: number; cubeMs: number; panels: Record<Panel, string[]> };
 const results: Result[] = [];
 for (const sc of scenarios) {

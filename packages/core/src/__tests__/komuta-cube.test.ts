@@ -31,29 +31,70 @@ const LINES = [
   { y: 2026, b: 4, dist: 1, prod: 100, net: 40, miktar: 1, n: 1 },
 ];
 
+const PRODUCTS: Record<number, { grup: string; grup_cls: number; code: string; factor: number; marka: string; marka_cls: number }> = {
+  100: { grup: "Viski", grup_cls: 2, code: "VSK", factor: 0.5, marka: "B1", marka_cls: 1 },
+  101: { grup: "Votka", grup_cls: 3, code: "VTK", factor: 1, marka: "B2", marka_cls: 2 },
+};
+const FACET_CODES = ["VSK"];
+
+/** Simulates the cube sync's aggregate SQL over the fixtures (same semantics). */
+function simulate(sql: string) {
+  const m = [...sql.matchAll(/CAST\('(\d{4}-\d{2}-\d{2})' AS DATE\)/g)].map((x) => x[1]!);
+  const from = m[0] ? D(m[0]).getTime() : -Infinity;
+  const to = m[1] ? D(m[1]).getTime() : Infinity;
+  const invs = INVOICES.filter((i) => i.ts.getTime() >= from && i.ts.getTime() < to);
+  const linesOf = (i: (typeof INVOICES)[number]) => LINES.filter((l) => l.y === i.y && l.b === i.b && l.dist === i.dist);
+  const groupsOf = (i: (typeof INVOICES)[number]) =>
+    [...new Set(linesOf(i).map((l) => PRODUCTS[l.prod]!.code).filter((c) => FACET_CODES.includes(c)))];
+  const withG = sql.includes("ig AS");
+  const expand = withG
+    ? invs.flatMap((i) => groupsOf(i).map((g) => ({ i, g })))
+    : invs.map((i) => ({ i, g: undefined as string | undefined }));
+  const rows = new Map<string, Record<string, unknown>>();
+  const add = (key: string, base: Record<string, unknown>, m: Record<string, number>) => {
+    const r = rows.get(key) ?? { ...base, ...Object.fromEntries(Object.keys(m).map((k) => [k, 0])) };
+    for (const [k, v] of Object.entries(m)) r[k] = (r[k] as number) + v;
+    rows.set(key, r);
+  };
+  if (sql.includes("COUNT(*) cnt")) {
+    for (const { i, g } of expand) {
+      const ls = linesOf(i);
+      const vol = ls.reduce((a, l) => a + l.miktar * PRODUCTS[l.prod]!.factor, 0);
+      add(
+        [g, i.ts.getTime(), i.dist, i.rep, i.cust].join("|"),
+        { g, ts: i.ts, dist: i.dist, rep: i.rep, cust: i.cust },
+        { cnt: 1, net: i.net, cntl: ls.length > 0 ? 1 : 0, det: ls.reduce((a, l) => a + l.net, 0), vol },
+      );
+    }
+  } else {
+    for (const { i, g } of expand) {
+      for (const l of linesOf(i)) {
+        const p = PRODUCTS[l.prod]!;
+        add(
+          [g, i.ts.getTime(), i.dist, i.cust, p.grup, p.code, p.marka].join("|"),
+          { g, ts: i.ts, dist: i.dist, cust: i.cust, pmiss: 0, grup: p.grup, code: p.code, has_brand: 1, marka: p.marka },
+          { net: l.net, miktar: l.miktar, vol: l.miktar * p.factor, n: l.n },
+        );
+      }
+    }
+  }
+  return { rows: [...rows.values()] };
+}
+
 vi.mock("../db.js", () => ({
   runReadOnly: vi.fn(async (sql: string) => {
-    const inRange = (ts: Date) => {
-      const m = [...sql.matchAll(/CAST\('(\d{4}-\d{2}-\d{2})' AS DATE\)/g)].map((x) => x[1]!);
-      const from = m[0] ? D(m[0]).getTime() : -Infinity;
-      const to = m[1] ? D(m[1]).getTime() : Infinity;
-      return ts.getTime() >= from && ts.getTime() < to;
-    };
+    if (sql.includes("INFORMATION_SCHEMA")) return { rows: [{ t: "date" }] };
     if (sql.includes("now_db")) {
       return { rows: [{ now_db: new Date("2026-06-30T23:59:59Z"), getdate_db: new Date() }] };
     }
-    if (sql.includes("SUM(d.DBLNETFIYAT) net")) {
-      const inv = INVOICES.filter((i) => inRange(i.ts));
-      return { rows: LINES.filter((l) => inv.some((i) => i.y === l.y && i.b === l.b && i.dist === l.dist)) };
-    }
-    if (sql.includes("f.DBLNETTUTAR net")) return { rows: INVOICES.filter((i) => inRange(i.ts)) };
-    if (sql.includes("FROM dbo.TBLURUN u WHERE LTRIM")) return { rows: [{ id: 100 }] }; // ürün grubu "VSK"
+    if (sql.includes("COUNT_BIG(*) n FROM dbo.TBLMSDFATURA")) return { rows: [{ n: INVOICES.length }] };
+    if (sql.includes("WITH fi AS")) return simulate(sql);
+    if (sql.includes("FROM dbo.TBLURUN u WHERE")) return { rows: [{ id: 100 }] }; // ürün grubu "VSK"
     if (sql.includes("FROM dbo.TBLURUN u")) {
       return {
-        rows: [
-          { id: 100, grup: "Viski", grup_cls: 2, factor: 0.5, has_brand: 1, marka: "B1", marka_cls: 1 },
-          { id: 101, grup: "Votka", grup_cls: 3, factor: 1, has_brand: 1, marka: "B2", marka_cls: 2 },
-        ],
+        rows: Object.entries(PRODUCTS).map(([id, p]) => ({
+          id: Number(id), grup: p.grup, grup_cls: p.grup_cls, code: p.code, has_brand: 1, marka: p.marka, marka_cls: p.marka_cls,
+        })),
       };
     }
     if (sql.includes("FROM dbo.TBLMUSTERI x")) return { rows: [{ id: 10 }] }; // kanal "HRC"
@@ -107,7 +148,7 @@ beforeAll(async () => {
     { regionCityMap: new Map([["İç Anadolu", ["ANKARA"]], ["Boş", []]]), kanalCodes: ["HRC"], urunGrupCodes: ["VSK"] },
     { lookbackDays: 1141, chunkDays: 200 },
   );
-  expect(r).toMatchObject({ invoices: 4, lines: 5, products: 2, customers: 2 });
+  expect(r).toMatchObject({ invoices: 4, products: 2, customers: 2, productFilter: true });
   cube = getUsableCube()!;
   expect(cube).not.toBeNull();
 });
