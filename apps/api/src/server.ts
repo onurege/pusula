@@ -85,6 +85,8 @@ import {
   planKomutaWarm,
   V3_DONEM_PRESETLER,
   runInWarmLane,
+  refreshKomutaCube,
+  cubeEnabled,
   AUTH_COOKIE_NAME,
   scopeSingleDistId,
   type TenantScope,
@@ -2328,6 +2330,7 @@ async function warmStep(
 /** Öngörü warm'ı timeout'u — sessiz-müşteri hacim sorgusu (180g fatura detayı) ölçüme göre. */
 const FORESIGHT_WARM_TIMEOUT_MS = 180_000;
 const V3_PRESET_WARM_TIMEOUT_MS = 300_000;
+const CUBE_WARM_TIMEOUT_MS = 900_000;
 
 async function refreshAllSnapshots(
   reason: string,
@@ -2415,10 +2418,24 @@ async function refreshAllSnapshotsInLane(
       await step(`v3 ${name}`, () => fn(merkezOpts));
     }
 
-    // 3) Cockpit varsayılan görünümü — her merkez scope × birim(ler), brief'li.
-    //    Sonra (extras) bütçe ve scope limiti içinde diğer periyotlar.
+    // 3a) Cockpit fact küpü — MSSQL'den tek sorgu ailesiyle yerel SQLite'a.
+    //     Hazırsa Cockpit'in tüm periyot/filtre/birim kombinasyonları küpten
+    //     (MSSQL'siz) hesaplanır; ek periyot ısıtmasına gerek kalmaz.
+    let cubeReady = false;
+    if (cubeEnabled()) {
+      await step("komuta cube", async () => {
+        const r = await refreshKomutaCube();
+        cubeReady = true;
+        console.log(
+          `${tag} komuta cube: ${r.invoices} fatura, ${r.lines} satır, ${r.fileBytes != null ? Math.round(r.fileBytes / 1048576) : "?"} MB`,
+        );
+      }, CUBE_WARM_TIMEOUT_MS);
+    }
+
+    // 3b) Cockpit varsayılan görünümü — her merkez scope × birim(ler), brief'li.
+    //     Küp yoksa (extras) bütçe ve scope limiti içinde diğer periyotlar.
     const units = tenant.volume.showInToggle ? (["tl", "9le"] as const) : (["tl"] as const);
-    const scopeLimit = parseInt(process.env.WARM_ALL_PERIODS_SCOPES ?? "10", 10);
+    const scopeLimit = cubeReady ? 0 : parseInt(process.env.WARM_ALL_PERIODS_SCOPES ?? "10", 10);
     const extraBudgetMs = parseInt(process.env.WARM_EXTRA_BUDGET_MIN ?? "90", 10) * 60_000;
     const plan = planKomutaWarm(warmScopes, {
       units,
