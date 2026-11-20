@@ -88,7 +88,8 @@ export function buildRegionPlans(
         customerCount,
         k,
         volK: top.reduce((a, c) => a + c.monthlyVolume, 0),
-        names: customers.slice(0, 3).map((c) => displayName(c.unvan)),
+        // Aynı unvanlı ayrı müşteri kayıtları olabiliyor — ad listesinde tekrar etmesin.
+        names: [...new Set(customers.map((c) => displayName(c.unvan)))].slice(0, 3),
         minSilentDays: Math.floor(minSilent / 10) * 10,
       };
     }
@@ -127,6 +128,79 @@ export function heroRisk(snap: CockpitForesightSnapshot, horizon: Horizon) {
   const silentVol = snap.silent.monthlyVolumeLoss * horizon;
   const stockVol = snap.stockout.lostVolume;
   return { silentVol, stockVol, totalVol: silentVol + stockVol };
+}
+
+// ---------------------------------------------------------------------------
+// Yönetici görünümü — TUTARLILIK KURALI: ekranda görünen her sayı, görünen
+// hassasiyete (ortak ölçek) ÖNCE yuvarlanır; toplamlar yuvarlanmış parçaların
+// toplamıdır. Tamsayı "ölçek birimi" (q) üzerinden çalışırız → kayan nokta yok.
+// ---------------------------------------------------------------------------
+
+export type RiskScale = { div: number; dec: number; suffix: string };
+
+/** Bant genelinde TEK ölçek (toplama göre) — parçalar aynı birimde toplanabilsin. */
+export function pickScale(total: number): RiskScale {
+  const a = Math.abs(total);
+  if (a >= 999_950_000) return { div: 1e9, dec: 1, suffix: "Mr" };
+  if (a >= 999_950) return { div: 1e6, dec: 1, suffix: "M" };
+  if (a >= 1_000) return { div: 1e3, dec: 1, suffix: "K" };
+  return { div: 1, dec: 0, suffix: "" };
+}
+
+const stepOf = (s: RiskScale) => Math.pow(10, s.dec);
+export const toQ = (v: number, s: RiskScale) => Math.round((v / s.div) * stepOf(s));
+export const fmtQ = (q: number, s: RiskScale) => `${(q / stepOf(s)).toFixed(s.dec)}${s.suffix}`;
+
+/** En büyük kalan yöntemi: ağırlıklara orantılı, toplamı TAM `target` olan tamsayılar. */
+export function apportion(weights: number[], target: number): number[] {
+  const sum = weights.reduce((a, b) => a + b, 0);
+  if (sum <= 0 || target <= 0) return weights.map(() => 0);
+  const exact = weights.map((w) => (w / sum) * target);
+  const out = exact.map(Math.floor);
+  let left = target - out.reduce((a, b) => a + b, 0);
+  const order = exact
+    .map((e, i) => ({ i, r: e - Math.floor(e) }))
+    .sort((a, b) => b.r - a.r || a.i - b.i);
+  for (let k = 0; left > 0 && order.length > 0; k = (k + 1) % order.length, left--) out[order[k].i] += 1;
+  return out;
+}
+
+export type RiskRow = {
+  plan: RegionPlan;
+  /** Ölçek birimi (q) cinsinden GÖRÜNEN değerler; totalQ = silentQ + stockQ. */
+  silentQ: number;
+  stockQ: number;
+  totalQ: number;
+};
+export type RiskView = {
+  scale: RiskScale;
+  silentQ: number;
+  stockQ: number;
+  totalQ: number;
+  /** Yuvarlanmış parçalardan; toplamı 100. */
+  silentPct: number;
+  stockPct: number;
+  rows: RiskRow[];
+  maxRowQ: number;
+};
+
+export function buildRiskView(snap: CockpitForesightSnapshot, horizon: Horizon): RiskView {
+  const hero = heroRisk(snap, horizon);
+  const scale = pickScale(hero.totalVol);
+  const silentQ = toQ(hero.silentVol, scale);
+  const stockQ = toQ(hero.stockVol, scale);
+  const totalQ = silentQ + stockQ;
+  const silentPct = totalQ > 0 ? Math.round((silentQ / totalQ) * 100) : 0;
+  const stockPct = totalQ > 0 ? 100 - silentPct : 0;
+
+  const plans = buildRegionPlans(snap, horizon);
+  // Sütun toplamları hero parçalarına TAM eşitlenir (bölge ham toplamı ≠ özet ise orantılanır).
+  const sQ = apportion(plans.map((p) => (p.silent ? p.riskVol - (p.stock?.lostVol ?? 0) : 0)), silentQ);
+  const oQ = apportion(plans.map((p) => p.stock?.lostVol ?? 0), stockQ);
+  const rows = plans
+    .map((plan, i) => ({ plan, silentQ: sQ[i], stockQ: oQ[i], totalQ: sQ[i] + oQ[i] }))
+    .sort((a, b) => b.totalQ - a.totalQ || b.plan.riskVol - a.plan.riskVol);
+  return { scale, silentQ, stockQ, totalQ, silentPct, stockPct, rows, maxRowQ: rows[0]?.totalQ ?? 0 };
 }
 
 /**

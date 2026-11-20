@@ -1,22 +1,20 @@
 "use client";
 
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import type { CockpitForesightSnapshot } from "@/lib/api";
-import { formatCompact } from "@/components/komuta/format";
 import type { Locale } from "@/lib/i18n";
 import {
   NO_REGION,
   buildDirectiveLines,
   buildPlainText,
-  buildRegionPlans,
-  heroRisk,
+  fmtQ,
   type Horizon,
   type RegionPlan,
+  type RiskView,
   type TFn,
 } from "@/components/komuta/foresight-directive";
 import { displayName } from "@/lib/display-case";
 
-const COLLAPSED_COUNT = 4;
 const COUNT_UP_MS = 1200;
 
 /** 0 → target ease-out sayımı; prefers-reduced-motion'da anında. `restartKey` değişince yeniden oynar. */
@@ -42,37 +40,60 @@ function useCountUp(target: number, restartKey: string): number {
   return value;
 }
 
+
 type CommonProps = { T: TFn; unit: string; locale: Locale; horizon: Horizon };
 
-const volText = (v: number, unit: string) => `−${formatCompact(v)} ${unit}`;
-
 export function ForesightHero({
-  snap, T, unit, horizon,
-}: Omit<CommonProps, "locale"> & { snap: CockpitForesightSnapshot }) {
-  const r = heroRisk(snap, horizon);
-  const shown = useCountUp(r.totalVol, String(horizon));
-  const chip = (label: string, vol: number) => (
-    <span className="fs-chip">
-      {label} <strong>{volText(vol, unit)}</strong>
-    </span>
+  snap, view, T, unit, horizon,
+}: Omit<CommonProps, "locale"> & { snap: CockpitForesightSnapshot; view: RiskView }) {
+  const { scale, silentQ, stockQ, totalQ, silentPct, stockPct } = view;
+  const shownQ = useCountUp(totalQ, String(horizon));
+  const full = `${fmtQ(totalQ, scale)} ${unit}`;
+  const pct = (n: number) => T("foresight.pct", "%{n}", { n });
+  const part = (label: string, q: number, share: number, sub: string, cls: "silent" | "stock") => (
+    <div className={`fs-part ${cls}`}>
+      <span className="fs-part-label">
+        <span className="fs-dot" aria-hidden="true" />
+        {label}
+      </span>
+      <span className="fs-part-val">
+        {fmtQ(q, scale)} {unit} <span className="fs-part-pct">· {pct(share)}</span>
+      </span>
+      <span className="fs-part-sub">{sub}</span>
+    </div>
   );
   return (
     <div className="fs-hero">
+      <p className="fs-hero-lead">{T("foresight.hero.lead", "Bu gidişle önümüzdeki {h} ayda", { h: horizon })}</p>
       <p className="fs-hero-line">
-        <span className="fs-hero-lead">{T("foresight.hero.lead", "Bu gidişle")}</span>
         <span className="fs-hero-num">
-          <span className="fs-sr">{volText(r.totalVol, unit)}</span>
-          <span aria-hidden="true">{volText(shown, unit)}</span>
+          <span className="fs-sr">{full}</span>
+          <span aria-hidden="true">{fmtQ(shownQ, scale)} {unit}</span>
         </span>
         <span className="fs-hero-tail">{T("foresight.hero.tail", "hacim risk altında")}</span>
       </p>
+      <div className="fs-parts">
+        {part(
+          T("foresight.silent.title", "Sessizleşen müşteriler"), silentQ, silentPct,
+          T("foresight.part.customers", "{n} müşteri", { n: snap.silent.customerCount }), "silent",
+        )}
+        {part(
+          T("foresight.part.stock", "Stok-out (30 gün)"), stockQ, stockPct,
+          T("foresight.part.stock_sub", "{s} ürün · {d} distribütör", {
+            s: snap.stockout.skuCount, d: snap.stockout.distCount,
+          }), "stock",
+        )}
+      </div>
+      <div className="fs-split" aria-hidden="true">
+        <span className="fs-split-silent" style={{ width: `${silentPct}%` }} />
+        <span className="fs-split-stock" style={{ width: `${stockPct}%` }} />
+      </div>
       <p className="fs-hero-caption">
         {T("foresight.hero.caption", "sessizleşme {h} ay + stok-out 30 gün", { h: horizon })}
+        {snap.stockout.lowConfidenceShare > 0.3 && (
+          <span className="fs-note"> · {T("foresight.stock.low_conf", "Stok verisi tahmini — düşük güven")}</span>
+        )}
       </p>
-      <div className="fs-chips">
-        {chip(T("foresight.hero.chip.silent", "Sessizleşme"), r.silentVol)}
-        {chip(T("foresight.hero.chip.stock", "Stok-out"), r.stockVol)}
-      </div>
     </div>
   );
 }
@@ -112,16 +133,14 @@ async function copyText(text: string): Promise<boolean> {
   }
 }
 
-function RegionCard({
-  plan, T, unit, locale, horizon, onDetail,
-}: CommonProps & { plan: RegionPlan; onDetail: (key: string) => void }) {
+/** Hazır direktif — sakin alıntı bloğu + kopyala. */
+export function RegionDirective({
+  plan, label, T, unit, locale, horizon,
+}: CommonProps & { plan: RegionPlan; label: string }) {
   const [state, setState] = useState<"idle" | "ok" | "fail">("idle");
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
-
-  const label = plan.region ? displayName(plan.region) : T("foresight.region_undefined", "Bölge tanımsız");
   const lines = buildDirectiveLines(plan, T, unit);
-  const big = volText(plan.riskVol, unit);
 
   async function onCopy() {
     const ok = await copyText(buildPlainText(plan, label, horizon, lines, T, locale, unit));
@@ -131,13 +150,7 @@ function RegionCard({
   }
 
   return (
-    <article className="fs-dir" aria-label={label}>
-      <header className="fs-dir-head">
-        <h3 className="fs-dir-region">{label}</h3>
-        <div className="fs-dir-risk">
-          <span className="fs-dir-big">{T("foresight.dir.per", "{amount} / {h} ay", { amount: big, h: horizon })}</span>
-        </div>
-      </header>
+    <div className="fs-quote">
       <ol className="fs-dir-list">
         {lines.map((l, i) => (
           <li key={i}><Bold text={l} /></li>
@@ -151,41 +164,102 @@ function RegionCard({
               ? T("foresight.dir.copy_fail", "Kopyalanamadı")
               : T("foresight.dir.copy", "Kopyala")}
         </button>
-        <button type="button" className="fs-btn" onClick={() => onDetail(plan.key)}>
-          {T("foresight.dir.detail", "Detay")}
-        </button>
         <span className="fs-sr" role="status">
           {state === "ok" ? T("foresight.dir.copied", "Kopyalandı ✓") : ""}
         </span>
       </div>
-    </article>
+    </div>
   );
 }
 
-export function ForesightRegionCards({
-  snap, T, unit, locale, horizon, onDetail,
-}: CommonProps & { snap: CockpitForesightSnapshot; onDetail: (key: string) => void }) {
-  const [expanded, setExpanded] = useState(false);
-  const plans = useMemo(() => buildRegionPlans(snap, horizon), [snap, horizon]);
-  if (plans.length === 0) return null;
-  const visible = expanded ? plans : plans.slice(0, COLLAPSED_COUNT);
+export const regionLabelOf = (region: string | null, T: TFn) =>
+  region ? displayName(region) : T("foresight.region_undefined", "Bölge tanımsız");
+
+/** Türkiye seviyesi: tüm bölgeler tek yönetici tablosu; satır = detay aç/kapat. */
+export function ForesightRegionTable({
+  view, T, unit, horizon, selectedKey, onSelect,
+}: Omit<CommonProps, "locale"> & {
+  view: RiskView;
+  selectedKey: string | null;
+  onSelect: (key: string) => void;
+}) {
+  const { scale, rows } = view;
+  if (rows.length === 0) return null;
+  const v = (q: number) => `${fmtQ(q, scale)} ${unit}`;
   return (
-    <div className="fs-dirs">
-      <div className="fs-dir-grid">
-        {visible.map((p) => (
-          <RegionCard
-            key={p.key} plan={p} T={T} unit={unit} locale={locale}
-            horizon={horizon} onDetail={onDetail}
-          />
-        ))}
-      </div>
-      {plans.length > COLLAPSED_COUNT && (
-        <button type="button" className="fs-btn fs-dir-more" aria-expanded={expanded} onClick={() => setExpanded((v) => !v)}>
-          {expanded
-            ? T("foresight.dir.less", "Daha az göster")
-            : T("foresight.dir.all", "Tüm bölgeler ({n})", { n: plans.length })}
-        </button>
-      )}
+    <div className="fs-tbl-wrap">
+      <table className="fs-rt" aria-label={T("foresight.tbl.aria", "Bölge bazında risk")}>
+        <thead>
+          <tr>
+            <th scope="col">{T("foresight.col.region", "Bölge")}</th>
+            <th scope="col" className="num">{T("foresight.tbl.risk", "Risk ({h} ay)", { h: horizon })}</th>
+            <th scope="col" className="num">{T("foresight.hero.chip.silent", "Sessizleşme")}</th>
+            <th scope="col" className="num">{T("foresight.hero.chip.stock", "Stok-out")}</th>
+            <th scope="col">{T("foresight.tbl.priority", "Öncelik")}</th>
+            <th scope="col"><span className="fs-sr">{T("foresight.dir.detail", "Detay")}</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => {
+            const open = selectedKey === r.plan.key;
+            const label = regionLabelOf(r.plan.region, T);
+            const w = view.maxRowQ > 0 ? Math.max(2, (r.totalQ / view.maxRowQ) * 100) : 0;
+            return (
+              <tr key={r.plan.key} className={open ? "open" : undefined} onClick={() => onSelect(r.plan.key)}>
+                <th scope="row">
+                  <button
+                    type="button"
+                    className="fs-rowbtn"
+                    aria-expanded={open}
+                    aria-controls="fs-detail"
+                    onClick={(e) => { e.stopPropagation(); onSelect(r.plan.key); }}
+                  >
+                    {label}
+                  </button>
+                </th>
+                <td className="num">
+                  <span className="fs-riskcell">
+                    <span className="fs-riskbar" aria-hidden="true"><span style={{ width: `${w}%` }} /></span>
+                    <span className="fs-riskval">{v(r.totalQ)}</span>
+                  </span>
+                </td>
+                <td className="num">
+                  {r.plan.silent ? (
+                    <>
+                      {v(r.silentQ)}
+                      <span className="fs-cellsub"> · {T("foresight.part.customers", "{n} müşteri", { n: r.plan.silent.customerCount })}</span>
+                    </>
+                  ) : "—"}
+                </td>
+                <td className="num">
+                  {r.plan.stock ? (
+                    <>
+                      {v(r.stockQ)}
+                      <span className="fs-cellsub"> · {T("foresight.tbl.n_products", "{n} ürün", { n: r.plan.stock.skuCount })}</span>
+                    </>
+                  ) : "—"}
+                </td>
+                <td className="fs-prio">
+                  {r.plan.silent
+                    ? T("foresight.tbl.priority_val", "{k} müşteri = %80", { k: r.plan.silent.k })
+                    : "—"}
+                </td>
+                <td className="fs-chev" aria-hidden="true">›</td>
+              </tr>
+            );
+          })}
+        </tbody>
+        <tfoot>
+          <tr>
+            <th scope="row">{T("foresight.tbl.total", "Toplam")}</th>
+            <td className="num"><span className="fs-riskcell"><span className="fs-riskval">{v(view.totalQ)}</span></span></td>
+            <td className="num">{v(view.silentQ)}</td>
+            <td className="num">{v(view.stockQ)}</td>
+            <td />
+            <td />
+          </tr>
+        </tfoot>
+      </table>
     </div>
   );
 }
