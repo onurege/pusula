@@ -246,11 +246,7 @@ export function FinanceAgentModal({ region, productGroup, onClose, locale = "tr"
               <div className="fa-charts">
                 <FactorBars
                   title={translate(locale, "komuta.fa.chart.dist_title", "Distribütör Kırılımı")}
-                  subtitle={translate(
-                    locale,
-                    "komuta.fa.chart.subtitle",
-                    "Son 30g (yeşil büyüyen · kırmızı düşen) vs Geçen yıl aynı 30g (gri) · ciro ₺",
-                  )}
+                  subtitle={translate(locale, "komuta.fa.chart.subtitle2", "Son 30g vs geçen yıl aynı 30g · ciro ₺")}
                   factors={data.facts.distFactors.slice(0, 6)}
                   fmt={fmt}
                   pct={pct}
@@ -258,11 +254,7 @@ export function FinanceAgentModal({ region, productGroup, onClose, locale = "tr"
                 />
                 <FactorBars
                   title={translate(locale, "komuta.fa.chart.channel_title", "Müşteri Grubu Kırılımı")}
-                  subtitle={translate(
-                    locale,
-                    "komuta.fa.chart.subtitle",
-                    "Son 30g (yeşil büyüyen · kırmızı düşen) vs Geçen yıl aynı 30g (gri) · ciro ₺",
-                  )}
+                  subtitle={translate(locale, "komuta.fa.chart.subtitle2", "Son 30g vs geçen yıl aynı 30g · ciro ₺")}
                   factors={data.facts.channelFactors.slice(0, 6)}
                   fmt={fmt}
                   pct={pct}
@@ -274,11 +266,7 @@ export function FinanceAgentModal({ region, productGroup, onClose, locale = "tr"
                       ? translate(locale, "komuta.fa.chart.sku_title", "SKU Kırılımı ({group})", { group: productGroup })
                       : translate(locale, "komuta.fa.chart.product_group_title", "Ürün Grubu Kırılımı")
                   }
-                  subtitle={translate(
-                    locale,
-                    "komuta.fa.chart.subtitle",
-                    "Son 30g (yeşil büyüyen · kırmızı düşen) vs Geçen yıl aynı 30g (gri) · ciro ₺",
-                  )}
+                  subtitle={translate(locale, "komuta.fa.chart.subtitle2", "Son 30g vs geçen yıl aynı 30g · ciro ₺")}
                   factors={data.facts.productFactors.slice(0, 6)}
                   fmt={fmt}
                   pct={pct}
@@ -809,6 +797,7 @@ function FactorBars({
     delta: f.delta,
     yoyPct: f.yoyPct,
     isNeg: f.delta < 0,
+    isPos: f.delta > 0,
   }));
   // Max scale — recharts otomatik buluyor ama explicit kontrol için
   const maxVal = Math.max(...data.flatMap((d) => [d.bu, d.gecen, 1]));
@@ -819,6 +808,17 @@ function FactorBars({
     <div className="fb-card">
       <div className="fb-title">{title}</div>
       {subtitle && <div className="fb-subtitle">{subtitle}</div>}
+      {/* Lejant yalnız grafikte gerçekten bulunan renkleri gösterir (renk kutusu
+          çubukla aynı token'dan) — "yeşil" yazıp yeşil çizmeme hatası olmasın. */}
+      <div className="fb-legend">
+        {data.some((d) => d.isPos) && (
+          <span><i style={{ background: "var(--color-good)" }} />{translate(locale, "komuta.fa.legend.up", "Son 30g · büyüyen")}</span>
+        )}
+        {data.some((d) => d.isNeg) && (
+          <span><i style={{ background: "var(--color-bad)" }} />{translate(locale, "komuta.fa.legend.down", "Son 30g · düşen")}</span>
+        )}
+        <span><i style={{ background: "var(--color-muted)", opacity: 0.85 }} />{translate(locale, "komuta.fa.chart.last_year_30", "Geçen yıl 30g")}</span>
+      </div>
       <div style={{ width: "100%", height }}>
         <ResponsiveContainer width="100%" height="100%">
           <BarChart
@@ -893,7 +893,9 @@ function FactorBars({
                   fill={
                     entry.isNeg
                       ? "var(--color-bad)"
-                      : "var(--color-good)"
+                      : entry.isPos
+                        ? "var(--color-good)"
+                        : "var(--color-muted)"
                   }
                 />
               ))}
@@ -936,6 +938,16 @@ const factorBarsCss = `
   color: var(--color-accent);
   font-weight: 700;
 }
+.fb-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 2px 0 8px;
+  font-size: 11px;
+  color: var(--color-muted);
+}
+.fb-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.fb-legend i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
 .fb-subtitle {
   font-size: 10.5px;
   color: var(--color-fg-2);

@@ -90,7 +90,7 @@ export const RISK_TIER_LABELS_EN: Record<string, string> = {
  */
 export const VISIT_ORDER_TIER_ORDER = ["red", "orange", "yellow", "green"] as const;
 
-/** Nokta rengiyle AYNI palet (bkz. components/sales-map.tsx COLOR_VO_*). */
+/** Aktivasyon ekranının pastel tier paleti (harita noktaları COLOR_VO_* ile ayrı). Etiketlerde renk/emoji yok — renk yalnız noktada. */
 export const VISIT_ORDER_TIER_COLORS: Record<string, string> = {
   red: "#F7C1C1",
   orange: "#FAC775",
@@ -99,17 +99,17 @@ export const VISIT_ORDER_TIER_COLORS: Record<string, string> = {
 };
 
 export const VISIT_ORDER_TIER_LABELS: Record<string, string> = {
-  red: "🔴 En Riskli",
-  orange: "🟠 Riskli",
-  yellow: "🟡 İzlenmeli",
-  green: "🟢 Sağlıklı",
+  red: "En riskli",
+  orange: "Riskli",
+  yellow: "İzlenmeli",
+  green: "Sağlıklı",
 };
 
 export const VISIT_ORDER_TIER_LABELS_EN: Record<string, string> = {
-  red: "🔴 Most at risk",
-  orange: "🟠 At risk",
-  yellow: "🟡 Watch",
-  green: "🟢 Healthy",
+  red: "Most at risk",
+  orange: "At risk",
+  yellow: "Watch",
+  green: "Healthy",
 };
 
 /** Guide — her tier'ın NEYE göre olduğu (madde 13b). */

@@ -1411,7 +1411,7 @@ function HeatmapPanel({ heatmap, locale }: { heatmap: KomutaHeatmapRow[]; locale
               translate(
                 locale,
                 "komuta.hint.heatmap.note2c",
-                "Sayı: geçen yılın aynı 30 gününe göre değişim. Renk: en düşük kırmızı, medyan krem, en yüksek yeşil; ton, değerin tablodaki sırası ile medyana uzaklığının ortalaması — uç değer skalayı ezmez, büyük farklar ayrı görünür",
+                "Sayı: geçen yılın aynı 30 gününe göre değişim. Renk: en düşük kırmızı, medyan nötr, en yüksek yeşil; ton, değerin tablodaki sırası ile medyana uzaklığının ortalaması — uç değer skalayı ezmez, büyük farklar ayrı görünür",
               ),
               translate(
                 locale,
@@ -1764,7 +1764,16 @@ function AiInsightBar({ brief, locale }: { brief: string; locale: Locale }) {
         <div className="ai-title">
           {panelTitle("panel.cockpit.brief", translate(locale, "panel.cockpit.brief", "UNIQUE AI · Bu Sabahın Yorumu"))}
         </div>
-        <div className="ai-body" dangerouslySetInnerHTML={{ __html: brief }} />
+        <div className="ai-body">
+          {/* Model paragrafları boş satırla ayırır; HTML'de kaybolmasın diye ayrı <p>. */}
+          {brief
+            .split(/\n\s*\n/)
+            .map((para) => para.trim())
+            .filter(Boolean)
+            .map((para, i) => (
+              <p key={i} className="ai-para" dangerouslySetInnerHTML={{ __html: para }} />
+            ))}
+        </div>
       </div>
     </div>
   );
@@ -2336,6 +2345,8 @@ const KOMUTA_CSS = `
 .komuta-root .delta-pill.down { background: rgba(220, 38, 38, 0.15); color: #dc2626; }
 
 /* HEATMAP */
+.komuta-root .ai-body .ai-para { margin: 0; }
+.komuta-root .ai-body .ai-para + .ai-para { margin-top: 6px; }
 .komuta-root .heatmap-panel { padding: 16px; margin-bottom: 14px; }
 .komuta-root { --hm-s0: #C9372C; --hm-s1: #EE7A4F; --hm-s2: #F9C383; --hm-s3: #F6F2DC; --hm-s4: #B5DC8A; --hm-s5: #6CBF6A; --hm-s6: #1E8E4E; --hm-0: #F4F4F2; --hm-fg: #1F2A30; --hm-fg-end: #FFFFFF; }
 :root[data-theme="dark"] .komuta-root { --hm-s0: #C2473E; --hm-s1: #9A4E3A; --hm-s2: #6E4E37; --hm-s3: #34352F; --hm-s4: #3F5A37; --hm-s5: #4E7F42; --hm-s6: #5FA552; --hm-0: #262B32; --hm-fg: #E8ECE8; --hm-fg-end: #FFFFFF; }

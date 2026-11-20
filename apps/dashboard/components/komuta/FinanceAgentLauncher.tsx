@@ -78,11 +78,11 @@ export function FinanceAgentLauncher({ regions, locale = "tr" }: Props) {
     return () => document.removeEventListener("click", handler);
   }, []);
 
-  // Önce anomaliler (deltaPct < -5 veya null), sonra geri kalanı delta'ya göre
+  // En çok düşen en üstte; değişimi hesaplanamayanlar (null) en sonda.
   const sorted = [...regions].sort((a, b) => {
-    const da = a.deltaPct ?? -999;
-    const db = b.deltaPct ?? -999;
-    return da - db; // en negatif en üstte
+    const da = a.deltaPct ?? Number.POSITIVE_INFINITY;
+    const db = b.deltaPct ?? Number.POSITIVE_INFINITY;
+    return da - db;
   });
 
   return (
@@ -125,8 +125,8 @@ export function FinanceAgentLauncher({ regions, locale = "tr" }: Props) {
             <div className="fa-picker-hint">
               {translate(
                 locale,
-                "komuta.fa.picker_hint",
-                "Anomaliler (kırmızı) en üstte. Tıklayınca finans agentı YoY decompose eder.",
+                "komuta.fa.picker_hint2",
+                "En çok düşen bölgeler en üstte. Tıklayınca finans agentı geçen yıla göre değişimi ayrıştırır.",
               )}
             </div>
             <div className="fa-picker-list">

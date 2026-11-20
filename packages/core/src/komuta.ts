@@ -1,6 +1,7 @@
 import { withCache } from "./cache.js";
 import { runReadOnly } from "./db.js";
 import { generateClaude } from "./claude.js";
+import { getCockpitForesight, type CockpitForesightSnapshot } from "./cockpit-foresight.js";
 import {
   currentYyyymm,
   getMultiplier,
@@ -1984,84 +1985,176 @@ async function fetchCustomerTypeBrand(
 }
 
 // ---------------------------------------------------------------------------
-// AI Insight Bar — Gemini ile 3-paragraf brief
+// AI Insight Bar — Claude ile 3-paragraf yönetici notu
 // ---------------------------------------------------------------------------
 
-async function fetchBrief(snap: Omit<KomutaSnapshot, "brief">): Promise<string> {
-  const ciroKpi = snap.kpis.find((k) => k.id === "ciro");
-  const hacimKpi = snap.kpis.find((k) => k.id === "hacim");
-  // Temsilci/grup değerleri seçili birimde gelir (9L modunda hacim, ₺ değil).
-  const valUnit = snap.unit === "9le" ? (hacimKpi?.unit ?? getTenantConfig().volume.short) : "₺";
-  // Türkçe yüzde: işaret yüzde işaretinden önce ("-%8", "%12").
-  const pctTr = (n: number, digits: number) => `${n < 0 ? "-" : ""}%${Math.abs(n).toFixed(digits)}`;
-  const topReps = snap.reps
-    .slice(0, 3)
-    .map((r) => `${r.ad} (${formatCompact(r.ciro)} ${valUnit})`)
-    .join(", ");
-  const topGroups = snap.matrix
-    .slice(0, 3)
-    .map((m) => `${m.grup} (${formatCompact(m.buAy)} ${valUnit}${m.yoyPct != null ? `, ${pctTr(m.yoyPct, 0)} YoY` : ""})`)
-    .join(", ");
-  const dropGroups = snap.matrix.filter((m) => (m.yoyPct ?? 0) < -5);
-  const sortedRegions = snap.regions
-    .filter((c) => c.deltaPct != null)
-    .sort((a, b) => (b.deltaPct ?? 0) - (a.deltaPct ?? 0));
-  const topRegion = sortedRegions[0];
-  const bottomRegion = sortedRegions[sortedRegions.length - 1];
+/** Brief'in kapsamı — snapshot ile aynı yetki (scope) ve periyot. */
+type BriefContext = {
+  periodDays: number;
+  allowedDistKods?: number[] | null;
+  allowedCities?: string[] | null;
+};
+
+/** Öngörü (sessizleşme + stockout) brief'e en fazla bu kadar bekletilir; cache'teyse anında gelir. */
+const BRIEF_FORESIGHT_TIMEOUT_MS = 20_000;
+
+async function briefForesight(ctx: BriefContext): Promise<CockpitForesightSnapshot | null> {
+  try {
+    return await Promise.race([
+      getCockpitForesight({ allowedDistKods: ctx.allowedDistKods ?? null, allowedCities: ctx.allowedCities ?? null }),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), BRIEF_FORESIGHT_TIMEOUT_MS)),
+    ]);
+  } catch (err) {
+    console.error("[komuta brief] öngörü alınamadı:", err);
+    return null;
+  }
+}
+
+/**
+ * "Bu sabahın yorumu" — genel müdür / ticari direktör için 30 saniyelik not.
+ *
+ * Yöneticinin beklentisi (yönetici brifingi ve variance yorumu pratiği):
+ *  - Sonuç önce (BLUF): yolunda mı, değil mi — tek cümlede.
+ *  - Yalnız istisnalar: en büyük MUTLAK etkiler (yüzde değil), küçük tabanlı
+ *    gürültü değil.
+ *  - Neden: hacim değişimi = aktif nokta sayısı × nokta başı hacim; ciro ile
+ *    hacim ayrışıyorsa fark fiyat/mix'tir (iskonto/enflasyon), hacim değil.
+ *  - İleri bakış: Öngörü bandındaki sessizleşme + stockout riski.
+ *  - Aksiyon: kim (bölge/distribütör), ne, ne zaman.
+ * Model yalnız aşağıda hesaplanmış sayıları kullanır; hesap burada yapılır.
+ */
+async function fetchBrief(snap: Omit<KomutaSnapshot, "brief">, ctx: BriefContext): Promise<string> {
+  const kpi = (id: string) => snap.kpis.find((k) => k.id === id);
+  const ciroKpi = kpi("ciro");
+  const hacimKpi = kpi("hacim");
+  const musteriKpi = kpi("musteri");
+  const sepetKpi = kpi("sepet");
+  const volShort = hacimKpi?.unit ?? getTenantConfig().volume.short;
+  // Bölge/grup/temsilci değerleri seçili birimde gelir (9L modunda hacim).
+  const valUnit = snap.unit === "9le" ? volShort : "₺";
+  const pctTr = (n: number, digits = 1) => `${n < 0 ? "-" : n > 0 ? "+" : ""}%${Math.abs(n).toFixed(digits)}`;
+  const val = (n: number) => `${formatCompact(n)} ${valUnit}`;
+  const signedVal = (n: number) => `${n < 0 ? "-" : "+"}${formatCompact(Math.abs(n))} ${valUnit}`;
+
+  // --- Hacim değişiminin ayrıştırılması (yüzdeler oran olarak birleşir) ---
+  const ratio = (a?: number, b?: number) =>
+    a == null || b == null ? null : ((1 + a / 100) / (1 + b / 100) - 1) * 100;
+  const priceMix = ratio(ciroKpi?.delta, hacimKpi?.delta); // ciro/hacim → birim fiyat + mix
+  const perOutlet = ratio(hacimKpi?.delta, musteriKpi?.delta); // hacim/aktif nokta
+
+  // --- Bölgeler: mutlak etkiye göre ---
+  const regions = snap.regions
+    .filter((r) => r.ciroPrev > 0 || r.ciro > 0)
+    .map((r) => ({ ad: r.bolge, now: r.ciro, delta: r.ciro - r.ciroPrev, pct: r.deltaPct }));
+  const regionTotal = regions.reduce((a, r) => a + r.now, 0);
+  const material = (absDelta: number, base: number) => base > 0 && Math.abs(absDelta) >= base * 0.005;
+  const regionLines = [...regions]
+    .sort((a, b) => a.delta - b.delta)
+    .filter((r) => material(r.delta, regionTotal))
+    .map((r) => `${r.ad}: ${val(r.now)}, geçen yıla göre ${signedVal(r.delta)}${r.pct != null ? ` (${pctTr(r.pct)})` : ""}`);
+
+  // --- Ürün grupları: dip toplam/diğer hariç, mutlak etkiye göre ---
+  const groups = snap.matrix
+    .filter((m) => !m.isOther && !m.isTotal)
+    .map((m) => ({ ad: m.grup, now: m.buAy, delta: m.buAy - m.gecenYil, pct: m.yoyPct }));
+  const groupTotal = groups.reduce((a, g) => a + g.now, 0);
+  const groupLines = [...groups]
+    .sort((a, b) => a.delta - b.delta)
+    .filter((g) => material(g.delta, groupTotal))
+    .map((g) => `${g.ad}: ${val(g.now)} (pay %${groupTotal > 0 ? ((g.now / groupTotal) * 100).toFixed(0) : "?"}), geçen yıla göre ${signedVal(g.delta)}${g.pct != null ? ` (${pctTr(g.pct, 0)})` : ""}`);
+
+  const distLines = snap.topDists
+    .slice(0, 5)
+    .map((d) => `${d.ad}${d.bolge ? ` (${d.bolge})` : ""}: ${val(d.ciro)}`);
+
+  // --- İleri bakış: Öngörü (her zaman hacim) ---
+  // Öngörü bölge adları BÜYÜK HARF gelir ("AKDENİZ") — notta normal yazım.
+  const titleTr = (t: string) =>
+    t.toLocaleLowerCase("tr").replace(/(^|[\s\-/])(\p{L})/gu, (_m, p: string, c: string) => p + c.toLocaleUpperCase("tr"));
+  const fs = await briefForesight(ctx);
+  const foresightLines: string[] = [];
+  if (fs) {
+    const horizonMonths = 3;
+    const silentQ = fs.silent.monthlyVolumeLoss * horizonMonths;
+    const stockQ = fs.stockout.lostVolume;
+    const base = fs.baseline.monthlyVolume * horizonMonths;
+    const fsVal = (n: number) => `${formatCompact(n)} ${volShort}`;
+    foresightLines.push(
+      `Önümüzdeki ${horizonMonths} ayda risk altındaki hacim: ${fsVal(silentQ + stockQ)}${base > 0 ? ` (aynı dönem beklenen satışın %${(((silentQ + stockQ) / base) * 100).toFixed(1)}'i)` : ""}.`,
+      `Sessizleşen müşteriler: ${fs.silent.customerCount} müşteri, ${fsVal(silentQ)}; kaybın %80'i ${fs.silent.paretoCount} müşteride.`,
+      `Stockout (30 gün): ${fs.stockout.skuCount} ürün, ${fs.stockout.distCount} distribütör, ${fsVal(stockQ)}${fs.stockout.lowConfidenceShare > 0.3 ? " (stok verisi tahmini, düşük güven)" : ""}.`,
+    );
+    const byRegion = new Map<string, number>();
+    for (const d of fs.silent.dists) byRegion.set(titleTr(d.region ?? "Bölge tanımsız"), (byRegion.get(titleTr(d.region ?? "Bölge tanımsız")) ?? 0) + d.monthlyVolumeLoss * horizonMonths);
+    for (const d of fs.stockout.dists) byRegion.set(titleTr(d.region ?? "Bölge tanımsız"), (byRegion.get(titleTr(d.region ?? "Bölge tanımsız")) ?? 0) + d.lostVolume);
+    const topRegions = [...byRegion.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3);
+    if (topRegions.length > 0) {
+      foresightLines.push(`Riskin yoğunlaştığı bölgeler: ${topRegions.map(([r, q]) => `${r} ${fsVal(q)}`).join(", ")}.`);
+    }
+    const distRisk = new Map<string, number>();
+    for (const d of fs.silent.dists) distRisk.set(d.distName, (distRisk.get(d.distName) ?? 0) + d.monthlyVolumeLoss * horizonMonths);
+    for (const d of fs.stockout.dists) distRisk.set(d.distName, (distRisk.get(d.distName) ?? 0) + d.lostVolume);
+    const topDistRisk = [...distRisk.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3);
+    if (topDistRisk.length > 0) {
+      foresightLines.push(`En büyük risk taşıyan distribütörler: ${topDistRisk.map(([n, q]) => `${n} ${fsVal(q)}`).join(", ")}.`);
+    }
+  }
 
   const system = [
-    "Bir FMCG dağıtım işinde genel merkez yönetimine ve bölge müdürlerine yazan kıdemli bir iş analistisin.",
-    "Okuyucu distribütörlerin üstündeki yönetim; amaç sabah 30 saniyede tabloyu kavratmak.",
+    "Sen bir dağıtım işinin genel müdürüne ve ticari direktörüne her sabah not yazan kıdemli bir iş analistisin.",
+    "Okuyucu bu notu telefonda 30 saniyede okur ve tek bir soruya cevap arar: işler yolunda mı, değilse nereye ve kime müdahale etmeliyim?",
     "",
-    "TAM OLARAK 3 paragraf yaz, her biri 1-2 cümle, aralarında bir boş satır.",
-    "Sıra: (1) en güçlü kategori/temsilci, (2) ikincil olumlu gözlem (momentum/toparlanma),",
-    "(3) en önemli risk/anomali + kısa aksiyon önerisi. Bu İYİ-İYİ-KÖTÜ sırası bilinçlidir.",
+    "YAZIM İLKELERİ",
+    "1. Sonuç önce. İlk cümle hükümdür: hacim geçen yıla göre nerede ve bu iyi mi kötü mü.",
+    "2. Hacim esastır. Ciro, iskonto ve fiyat farkları yüzünden yanıltıcıdır; ciroyu yalnız hacimle ayrıştığında fiyat/mix etkisini anlatmak için kullan.",
+    "3. Nedeni söyle, olayı tekrarlama. Hacim değişimini verilen ayrıştırmayla açıkla: aktif nokta sayısı mı değişti, nokta başı hacim mi?",
+    "4. Yalnız istisnalar. En büyük MUTLAK etkiyi (birimiyle) seç; küçük tabanlı büyük yüzdeleri, yolunda giden kalemleri ve KPI kartında zaten görünen sayıları sayma.",
+    "5. İleriye bak. Öngörü verisi varsa önümüzdeki dönemdeki hacim riskini ve nerede yoğunlaştığını söyle.",
+    "6. Aksiyon somut olsun: kim (verideki bölge veya distribütör adı), ne yapacak, ne zaman (bu hafta / bu ay). Tek aksiyon, en büyük etkiye bağlı.",
     "",
-    "Her paragraf <strong>Başlık:</strong> ile başlar. Başlık en fazla 2-3 kelime, olgusal,",
-    "normal harflerle (BÜYÜK HARF DEĞİL) yazılır ve iki nokta ile biter. Başlıkta uydurma/",
-    'birleşik terim ("makrorisik" gibi) veya jargon ("seans", "analitik") kullanma; sade tut',
-    '(ör. "Risk:", "Güçlü kategori:", "Bölge:"). Üçüncü paragrafın başlığı yalnızca "Risk:" olsun.',
+    "BİÇİM",
+    "TAM 3 paragraf, aralarında bir boş satır; toplam 70-110 kelime. Her paragraf bir başlıkla başlar:",
+    "<strong>Durum:</strong> hüküm + hacim değişiminin nedeni (1-2 cümle).",
+    "<strong>Dikkat:</strong> en büyük olumsuz istisna; varsa onu dengeleyen en büyük olumlu kalem (1-2 cümle).",
+    "<strong>Önümüzdeki dönem:</strong> ileriye dönük risk + tek aksiyon (1-2 cümle).",
+    "Yalnız <strong> etiketi kullan; markdown, madde imi, emoji, selamlama, kapanış, tarih yok.",
     "",
-    "Başka HİÇBİR ŞEY ekleme: üst başlık yok, tarih yok, selamlama yok, kapanış yok,",
-    "emoji yok, markdown yok (#, *, - kullanma; yalnız <strong> etiketi), madde imi yok.",
-    "",
-    "TON: sakin, kurumsal, olgusal — bir yatırım komitesi notu gibi. Yalnızca verideki sayılara dayan.",
-    "YASAK: slogan, metafor/mecaz (hükümranlık, direksiyon, savaş, kral, zirve, taşımak vb.),",
-    "abartılı sıfat, ünlem işareti, büyük harfli vurgu, emoji, pazarlama/reklam dili, jargon.",
-    "Mevsimsel/kampanya/takvim/tatil bağlamı UYDURMA (ör. okul açılışı, bayram, sezon). Bu bir",
-    "içki/alkol dağıtım işi; verilmeyen dış etkenlere gönderme yapma. Aksiyon önerisi yalnızca",
-    "verideki temsilci/bölge/kategori dinamiğine dayansın (ör. düşen bölgenin temsilcisiyle görüşme).",
-    "Türkçe yaz, sayıları ve birimleri verildiği gibi kullan (₺ ciro; hacim birimi verideki gibi, ör. 9L). Negatif yüzdeyi \"-%8\" biçiminde yaz.",
-    "",
-    "Aşağıdaki SADECE bir BİÇİM örneğidir (senin içeriğin ve sayıların farklı olacak):",
-    "<strong>Güçlü kategori:</strong> Macallan 89,3K ₺ ve Bottega 82,7K ₺ günlük cironun %39,7'sini oluşturuyor; talep Ceren Turan'ın 363,2K ₺'lik satışında yoğunlaşıyor.",
-    "",
-    "<strong>İkincil momentum:</strong> Whyte & Mackay 51K ₺ ile üçüncü sırada olsa da 199 bin birimlik hacmiyle güçlü pazar nüfuzuna işaret ediyor.",
-    "",
-    "<strong>Risk:</strong> Ciro yıllık %85,5 geriledi; Gizem Kaya'nın işlem hacmi neredeyse durmuş durumda, bölge sorumlusuyla görüşülmesi önerilir.",
+    "DİL VE SAYILAR",
+    "Türkçe, sakin, kurumsal, olgusal. Yalnız verilen sayıları ve birimleri kullan; yeni hesap, tahmin veya dış etken (sezon, bayram, ekonomi) uydurma.",
+    "Sayıları verildiği biçimde yaz (ör. 18.8K 9L, -%7.0). Negatif yüzde \"-%8\" biçiminde. Her iddianın bir sayısı olsun.",
+    "Özel adları (bölge, grup, distribütör) verildiği gibi yaz. Başlıklar dışında BÜYÜK HARF vurgusu, ünlem, abartılı sıfat, mecaz, 'önemli', 'kritik', 'dikkat çekici' gibi boş sözcükler yok.",
+    "Veri bir konuda yoksa o konuyu atla; 'veri yok' yazma.",
   ].join("\n");
 
-  const userPrompt = [
-    `Bugün: ${currentDate().toLocaleDateString("tr-TR")}.`,
-    `Toplam ciro: ${ciroKpi ? formatCompact(ciroKpi.value) + " ₺" : "?"} (YoY ${ciroKpi?.delta != null ? pctTr(ciroKpi.delta, 1) : "?"}).`,
-    `Toplam hacim: ${hacimKpi ? `${formatCompact(hacimKpi.value)} ${hacimKpi.unit ?? "adet"}` : "?"}${hacimKpi?.delta != null ? ` (YoY ${pctTr(hacimKpi.delta, 1)})` : ""}.`,
-    `Temsilci ve ürün grubu değerleri: ${valUnit === "₺" ? "ciro (₺)" : `hacim (${valUnit})`}.`,
-    `Top 3 ürün grubu: ${topGroups}.`,
-    `Top 3 temsilci: ${topReps}.`,
-    `En çok büyüyen bölge: ${topRegion ? `${topRegion.bolge} (${pctTr(topRegion.deltaPct ?? 0, 1)})` : "veri yok"}.`,
-    `En çok küçülen bölge: ${bottomRegion ? `${bottomRegion.bolge} (${pctTr(bottomRegion.deltaPct ?? 0, 1)})` : "veri yok"}.`,
-    dropGroups.length > 0
-      ? `Düşen gruplar: ${dropGroups.map((d) => `${d.grup} (${pctTr(d.yoyPct ?? 0, 0)})`).join(", ")}.`
-      : "Önemli düşen grup yok.",
+  const periodLabel = `son ${ctx.periodDays} gün`;
+  const lines: string[] = [
+    `Dönem: ${periodLabel}, geçen yılın aynı dönemiyle karşılaştırma. Bölge/grup/distribütör değerlerinin birimi: ${valUnit === "₺" ? "ciro (₺)" : `hacim (${valUnit})`}.`,
     "",
-    "Brief:",
-  ].join("\n");
+    "ANA GÖSTERGELER",
+    `Hacim: ${hacimKpi ? `${formatCompact(hacimKpi.value)} ${volShort}` : "?"}${hacimKpi?.delta != null ? `, ${pctTr(hacimKpi.delta)}` : ""}.`,
+    `Ciro: ${ciroKpi ? `${formatCompact(ciroKpi.value)} ₺` : "?"}${ciroKpi?.delta != null ? `, ${pctTr(ciroKpi.delta)}` : ""}.`,
+    musteriKpi ? `Aktif satış noktası: ${musteriKpi.value.toLocaleString("tr-TR")}${musteriKpi.delta != null ? `, ${pctTr(musteriKpi.delta)}` : ""}.` : "",
+    sepetKpi ? `Ortalama sepet: ${formatCompact(sepetKpi.value)} ₺${sepetKpi.delta != null ? `, ${pctTr(sepetKpi.delta)}` : ""}.` : "",
+    "",
+    "AYRIŞTIRMA (hesaplanmış)",
+    perOutlet != null ? `Nokta başı hacim değişimi: ${pctTr(perOutlet)} (hacim değişimi = aktif nokta etkisi × nokta başı hacim etkisi).` : "",
+    priceMix != null ? `Birim fiyat + mix etkisi (ciro ile hacim farkı): ${pctTr(priceMix)}.` : "",
+    "",
+    "BÖLGELER (en kötüden en iyiye, mutlak etkiye göre; önemsizler çıkarıldı)",
+    ...(regionLines.length ? regionLines : ["(kayda değer değişim yok)"]),
+    "",
+    "ÜRÜN GRUPLARI (en kötüden en iyiye, mutlak etkiye göre)",
+    ...(groupLines.length ? groupLines : ["(kayda değer değişim yok)"]),
+    "",
+    "EN BÜYÜK DİSTRİBÜTÖRLER (dönem değeri)",
+    ...distLines,
+    "",
+    "İLERİ BAKIŞ (Öngörü, hacim)",
+    ...(foresightLines.length ? foresightLines : ["(öngörü verisi yok)"]),
+  ].filter((l, i, arr) => l !== "" || arr[i - 1] !== "");
 
   try {
-    const text = await generateClaude(system, userPrompt, {
-      temperature: 0.15,
-      maxOutputTokens: 800,
-    });
+    const text = await generateClaude(system, lines.join("\n"));
     return text.trim();
   } catch (err) {
     console.error("[komuta brief] generate failed:", err);
@@ -2555,7 +2648,7 @@ export async function getKomutaSnapshot(
       // (cache MISS) LLM çağrısı YAPILMAZ; brief boş kalır, bir sonraki gece
       // görevinde dolar. Böylece her tıklamada Claude token maliyeti oluşmaz ve
       // cockpit hızlı açılır. Cache HIT'te zaten gecenin brief'i servis edilir.
-      const brief = options.forceRefresh ? await fetchBrief(partial) : "";
+      const brief = options.forceRefresh ? await fetchBrief(partial, { periodDays, allowedDistKods: options.allowedDistKods, allowedCities: options.allowedCities }) : "";
       let snap: KomutaSnapshot = { ...partial, brief };
       // Reel TL: geçmiş değerleri TÜFE ile bugünün parasına çevir.
       if (options.reelTL) {
