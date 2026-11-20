@@ -1,4 +1,4 @@
-import { Fragment, Suspense } from "react";
+import { Fragment, Suspense, type CSSProperties } from "react";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import type {
@@ -1332,54 +1332,61 @@ function median(values: number[]): number {
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 }
 
-type HeatAnomaly = { expected: number | null; level: 0 | 1 | 2 | 3; dir: -1 | 1 };
+/** Kırmızı → krem → yeşil ölçeğin 7 durağı (CSS değişkeni; açık/koyu temada ayrı). */
+const HEAT_STOPS = 7;
 
 /**
- * Beklenenden sapma (Tukey median polish): her hücrenin beklenen YoY'u =
- * bölgesinin genel eğilimi + ürün grubunun genel eğilimi. Enflasyon gibi
- * tüm tabloya ortak etkiler kendiliğinden düşer; geriye yalnız o bölge × grup
- * kesişimine özgü sapma kalır. Sapma, sapmaların sağlam yayılımına (1.4826 × MAD)
- * bölünür; 1.5σ / 2.5σ / 3.5σ eşikleri 1–3 basamak anomali verir.
+ * Yüzdelik konum (0 = tablodaki en düşük, 1 = en yüksek; eşitler aynı konumu
+ * paylaşır). Excel'in 3 renkli ölçeği gibi: aşırı uç bir değer skalayı ezmez,
+ * her farklı değer farklı tonda görünür.
  */
-function heatAnomalies(rows: KomutaHeatmapRow[]): HeatAnomaly[][] {
-  const resid = rows.map((r) => r.cells.map((c) => c.yoyPct));
-  const nCols = resid[0]?.length ?? 0;
-  const present = (vs: Array<number | null>) => vs.filter((v): v is number => v != null);
-  for (let it = 0; it < 4; it++) {
-    for (const r of resid) {
-      const m = median(present(r));
-      r.forEach((v, i) => (r[i] = v == null ? null : v - m));
-    }
-    for (let c = 0; c < nCols; c++) {
-      const m = median(present(resid.map((r) => r[c])));
-      resid.forEach((r) => (r[c] = r[c] == null ? null : r[c]! - m));
-    }
-  }
-  const all = present(resid.flat());
-  const sigma = Math.max(1.4826 * median(all.map(Math.abs)), 3);
-  return rows.map((row, ri) =>
-    row.cells.map((cell, ci) => {
-      const d = resid[ri][ci];
-      if (cell.yoyPct == null || d == null) return { expected: null, level: 0, dir: 1 };
-      const z = Math.abs(d) / sigma;
-      const level = (z >= 3.5 ? 3 : z >= 2.5 ? 2 : z >= 1.5 ? 1 : 0) as HeatAnomaly["level"];
-      return { expected: cell.yoyPct - d, level, dir: d < 0 ? -1 : 1 };
-    }),
-  );
+function percentileOf(sorted: number[], v: number): number {
+  if (sorted.length <= 1) return 0.5;
+  let lo = 0;
+  while (lo < sorted.length && sorted[lo] < v) lo++;
+  let hi = lo;
+  while (hi < sorted.length && sorted[hi] === v) hi++;
+  return ((lo + hi - 1) / 2) / (sorted.length - 1);
 }
 
-/** Anomali basamağı → RdBu sınıfı; en soluk ton atlanır ki işaretli hücre net seçilsin. */
-function anomalyClass(a: HeatAnomaly, hasValue: boolean): string {
-  if (!hasValue) return "hm-na";
-  if (a.level === 0) return "hm-0";
-  return `hm-${a.dir < 0 ? "n" : "p"}${a.level + 1}`;
+/**
+ * Renk konumu = sıra (yüzdelik) ile büyüklüğün ortalaması. Sıra, uç bir değerin
+ * skalayı ezmesini engeller; büyüklük, üst/alt uçta sıkışan değerleri
+ * (ör. +%60 ile +%438) ayrıştırır. Büyüklük medyandan uçlara doğru doğrusal.
+ */
+function heatPosition(sorted: number[], v: number, med: number): number {
+  const lo = sorted[0];
+  const hi = sorted[sorted.length - 1];
+  const mag =
+    v >= med
+      ? 0.5 + (hi > med ? (0.5 * (v - med)) / (hi - med) : 0)
+      : 0.5 - (med > lo ? (0.5 * (med - v)) / (med - lo) : 0);
+  return (percentileOf(sorted, v) + mag) / 2;
+}
+
+/** Konum → iki komşu durak arasında sürekli renk (color-mix; tema değişkenleriyle çalışır). */
+function heatStyle(x: number): CSSProperties {
+  const pos = Math.min(1, Math.max(0, x)) * (HEAT_STOPS - 1);
+  const i = Math.min(HEAT_STOPS - 2, Math.floor(pos));
+  const f = Math.round((pos - i) * 100);
+  const ends = x <= 0.12 || x >= 0.88;
+  return {
+    background: `color-mix(in oklab, var(--hm-s${i}) ${100 - f}%, var(--hm-s${i + 1}))`,
+    color: ends ? "var(--hm-fg-end)" : "var(--hm-fg)",
+  };
 }
 
 function HeatmapPanel({ heatmap, locale }: { heatmap: KomutaHeatmapRow[]; locale: Locale }) {
   if (panelHidden("panel.cockpit.heatmap")) return null;
   if (heatmap.length === 0) return null;
   const grupHeaders = heatmap[0]?.cells.map((c) => c.grup) ?? [];
-  const anomalies = heatAnomalies(heatmap);
+  const sorted = heatmap
+    .flatMap((r) => r.cells.map((c) => c.yoyPct))
+    .filter((v): v is number => v != null)
+    .sort((a, b) => a - b);
+  const n = sorted.length;
+  const med = median(sorted);
+  const legendStops = Array.from({ length: HEAT_STOPS }, (_, i) => `var(--hm-s${i})`).join(", ");
   return (
     <div className="panel heatmap-panel">
       <div className="panel-header">
@@ -1402,26 +1409,19 @@ function HeatmapPanel({ heatmap, locale }: { heatmap: KomutaHeatmapRow[]; locale
               ),
               translate(
                 locale,
-                "komuta.hint.heatmap.note2b",
-                "Sayı: geçen yılın aynı 30 gününe göre değişim. Renk: hücrenin, bölgesinin ve ürün grubunun genel eğiliminden beklenen değere göre sapması (median polish); enflasyon gibi ortak etkiler renge yansımaz",
+                "komuta.hint.heatmap.note2c",
+                "Sayı: geçen yılın aynı 30 gününe göre değişim. Renk: en düşük kırmızı, medyan krem, en yüksek yeşil; ton, değerin tablodaki sırası ile medyana uzaklığının ortalaması — uç değer skalayı ezmez, büyük farklar ayrı görünür",
               ),
               translate(
                 locale,
-                "komuta.hint.heatmap.note3b",
-                "Beklenenden geride kalan (kırmızı) hücreler tıklanabilir → Finans Agentı",
+                "komuta.hint.heatmap.note3c",
+                "Tablonun en düşük %20'sindeki hücreler tıklanabilir → Finans Agentı",
               ),
             ]}
           />
         </div>
         <div className="panel-meta">{translate(locale, "komuta.heatmap.meta", "Son 30g vs Geçen yıl aynı 30g")}</div>
       </div>
-      <p className="hm-sub">
-        {translate(
-          locale,
-          "komuta.heatmap.sub",
-          "Renkli hücreler anomali: bölgenin ve ürün grubunun genel gidişine göre beklenenden belirgin iyi (mavi) ya da kötü (kırmızı). Gri = beklenen aralıkta.",
-        )}
-      </p>
       <div
         className="heatmap-grid"
         style={{
@@ -1435,7 +1435,7 @@ function HeatmapPanel({ heatmap, locale }: { heatmap: KomutaHeatmapRow[]; locale
         ))}
         <div className="h-head right">{translate(locale, "komuta.heatmap.col_region_avg", "Bölge Ort.")}</div>
 
-        {heatmap.map((row, ri) => (
+        {heatmap.map((row) => (
           <Fragment key={row.bolge}>
             <div className="h-region">
               {displayName(row.bolge)}{" "}
@@ -1444,23 +1444,19 @@ function HeatmapPanel({ heatmap, locale }: { heatmap: KomutaHeatmapRow[]; locale
               </span>
             </div>
             {row.cells.map((cell, i) => {
-              const a = anomalies[ri][i];
-              const hasValue = cell.yoyPct != null;
-              // Beklenenden belirgin geride kalan hücre finans analizini açar.
-              const isAnomaly = hasValue && a.level > 0 && a.dir < 0;
-              const gap = hasValue && a.expected != null ? cell.yoyPct! - a.expected : null;
+              const v = cell.yoyPct;
+              const x = v == null ? null : heatPosition(sorted, v, med);
+              // Tablonun en zayıf %20'si finans analizini açar.
+              const isAnomaly = x != null && x <= 0.2;
               const detail =
-                gap == null
+                v == null
                   ? undefined
-                  : translate(locale, "komuta.heatmap.cell_tip", "{region} × {group}: geçen yıla göre {actual} · beklenen {expected} · {gap} puan {side}", {
+                  : translate(locale, "komuta.heatmap.cell_tip2", "{region} × {group}: geçen yıla göre {actual} · tablodaki sıra {rank}/{n}", {
                       region: displayName(row.bolge),
                       group: displayName(cell.grup),
-                      actual: signedPct(cell.yoyPct!, 0),
-                      expected: signedPct(a.expected!, 0),
-                      gap: Math.abs(gap).toFixed(0),
-                      side: gap < 0
-                        ? translate(locale, "komuta.heatmap.behind", "geride")
-                        : translate(locale, "komuta.heatmap.ahead", "önde"),
+                      actual: signedPct(v, 0),
+                      rank: n - sorted.lastIndexOf(v),
+                      n,
                     });
               const cta = isAnomaly
                 ? translate(locale, "komuta.heatmap.cell_cta", "{region} × {group} — finans analizini aç", {
@@ -1471,7 +1467,8 @@ function HeatmapPanel({ heatmap, locale }: { heatmap: KomutaHeatmapRow[]; locale
               return (
                 <div
                   key={i}
-                  className={`h-cell ${anomalyClass(a, hasValue)}${isAnomaly ? " h-cell-clickable" : ""}`}
+                  className={`h-cell${x == null ? " hm-na" : ""}${isAnomaly ? " h-cell-clickable" : ""}`}
+                  style={x == null ? undefined : heatStyle(x)}
                   title={[detail, cta].filter(Boolean).join("\n") || undefined}
                   {...(isAnomaly
                     ? {
@@ -1482,7 +1479,7 @@ function HeatmapPanel({ heatmap, locale }: { heatmap: KomutaHeatmapRow[]; locale
                       }
                     : {})}
                 >
-                  {cell.yoyPct == null ? "—" : signedPct(cell.yoyPct, 0)}
+                  {v == null ? "—" : signedPct(v, 0)}
                 </div>
               );
             })}
@@ -1492,15 +1489,16 @@ function HeatmapPanel({ heatmap, locale }: { heatmap: KomutaHeatmapRow[]; locale
           </Fragment>
         ))}
       </div>
-      <div className="hm-legend" aria-hidden="true">
-        <span>{translate(locale, "komuta.heatmap.legend_behind", "Beklenenden geride")}</span>
-        <span className="hm-legend-bar">
-          {["hm-n4", "hm-n3", "hm-n2", "hm-0", "hm-p2", "hm-p3", "hm-p4"].map((c) => (
-            <i key={c} className={c} />
-          ))}
-        </span>
-        <span>{translate(locale, "komuta.heatmap.legend_ahead", "Beklenenden iyi")}</span>
-      </div>
+      {n > 0 && (
+        <div className="hm-legend" aria-hidden="true">
+          <span className="hm-legend-end">{signedPct(sorted[0], 0)}</span>
+          <span className="hm-legend-grad" style={{ background: `linear-gradient(90deg, ${legendStops})` }} />
+          <span className="hm-legend-end">{signedPct(sorted[n - 1], 0)}</span>
+          <span className="hm-legend-mid">
+            {translate(locale, "komuta.heatmap.legend_median", "medyan {m}", { m: signedPct(med, 0) })}
+          </span>
+        </div>
+      )}
     </div>
   );
 }
@@ -2338,26 +2336,16 @@ const KOMUTA_CSS = `
 
 /* HEATMAP */
 .komuta-root .heatmap-panel { padding: 16px; margin-bottom: 14px; }
-.komuta-root { --hm-n4: #B2182B; --hm-n3: #D6604D; --hm-n2: #F4A582; --hm-n1: #FDDBC7; --hm-0: #F4F4F2; --hm-p1: #D1E5F0; --hm-p2: #92C5DE; --hm-p3: #4393C3; --hm-p4: #2166AC; --hm-fg: #1F2A30; --hm-fg-strong: #FFFFFF; }
-:root[data-theme="dark"] .komuta-root { --hm-n4: #B5524A; --hm-n3: #8E3F39; --hm-n2: #66302D; --hm-n1: #432726; --hm-0: #262B32; --hm-p1: #1F3344; --hm-p2: #234B68; --hm-p3: #2C6A93; --hm-p4: #3A86B8; --hm-fg: #E6EBF0; --hm-fg-strong: #FFFFFF; }
+.komuta-root { --hm-s0: #C9372C; --hm-s1: #EE7A4F; --hm-s2: #F9C383; --hm-s3: #F6F2DC; --hm-s4: #B5DC8A; --hm-s5: #6CBF6A; --hm-s6: #1E8E4E; --hm-0: #F4F4F2; --hm-fg: #1F2A30; --hm-fg-end: #FFFFFF; }
+:root[data-theme="dark"] .komuta-root { --hm-s0: #C2473E; --hm-s1: #9A4E3A; --hm-s2: #6E4E37; --hm-s3: #34352F; --hm-s4: #3F5A37; --hm-s5: #4E7F42; --hm-s6: #5FA552; --hm-0: #262B32; --hm-fg: #E8ECE8; --hm-fg-end: #FFFFFF; }
 .komuta-root .heatmap-grid .h-cell.hm-na { background: transparent; color: var(--color-muted); }
 .komuta-root .heatmap-grid .h-cell.hm-0, .komuta-root .heatmap-grid .h-avg.hm-0 { background: var(--hm-0); color: var(--hm-fg); }
-.komuta-root .heatmap-grid .h-cell.hm-n1, .komuta-root .heatmap-grid .h-avg.hm-n1 { background: var(--hm-n1); color: var(--hm-fg); }
-.komuta-root .heatmap-grid .h-cell.hm-n2, .komuta-root .heatmap-grid .h-avg.hm-n2 { background: var(--hm-n2); color: var(--hm-fg); }
-.komuta-root .heatmap-grid .h-cell.hm-n3, .komuta-root .heatmap-grid .h-avg.hm-n3 { background: var(--hm-n3); color: var(--hm-fg-strong); }
-.komuta-root .heatmap-grid .h-cell.hm-n4, .komuta-root .heatmap-grid .h-avg.hm-n4 { background: var(--hm-n4); color: var(--hm-fg-strong); }
-.komuta-root .heatmap-grid .h-cell.hm-p1, .komuta-root .heatmap-grid .h-avg.hm-p1 { background: var(--hm-p1); color: var(--hm-fg); }
-.komuta-root .heatmap-grid .h-cell.hm-p2, .komuta-root .heatmap-grid .h-avg.hm-p2 { background: var(--hm-p2); color: var(--hm-fg); }
-.komuta-root .heatmap-grid .h-cell.hm-p3, .komuta-root .heatmap-grid .h-avg.hm-p3 { background: var(--hm-p3); color: var(--hm-fg-strong); }
-.komuta-root .heatmap-grid .h-cell.hm-p4, .komuta-root .heatmap-grid .h-avg.hm-p4 { background: var(--hm-p4); color: var(--hm-fg-strong); }
 .komuta-root .heatmap-grid .h-cell[class*="hm-"] { font-weight: 500; }
-.komuta-root .hm-sub { margin: -4px 0 12px; font-size: 12px; color: var(--color-fg-2, var(--color-muted)); }
 .komuta-root .heatmap-grid > .h-head { overflow-wrap: anywhere; line-height: 1.25; }
 .komuta-root .hm-legend { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 10px; font-size: 11px; color: var(--color-muted); }
 .komuta-root .hm-legend-end { font-variant-numeric: tabular-nums; font-weight: 600; }
-.komuta-root .hm-legend-bar { display: flex; gap: 2px; }
-.komuta-root .hm-legend-bar i { width: 18px; height: 10px; border-radius: 2px; }
-.komuta-root .hm-legend-bar i.hm-0 { background: var(--hm-0); } .komuta-root .hm-legend-bar i.hm-n1 { background: var(--hm-n1); } .komuta-root .hm-legend-bar i.hm-n2 { background: var(--hm-n2); } .komuta-root .hm-legend-bar i.hm-n3 { background: var(--hm-n3); } .komuta-root .hm-legend-bar i.hm-n4 { background: var(--hm-n4); } .komuta-root .hm-legend-bar i.hm-p1 { background: var(--hm-p1); } .komuta-root .hm-legend-bar i.hm-p2 { background: var(--hm-p2); } .komuta-root .hm-legend-bar i.hm-p3 { background: var(--hm-p3); } .komuta-root .hm-legend-bar i.hm-p4 { background: var(--hm-p4); }
+.komuta-root .hm-legend-grad { width: 200px; height: 10px; border-radius: 5px; }
+.komuta-root .hm-legend-mid { margin-left: 4px; }
 .komuta-root .heatmap-grid { display: grid; gap: 4px; font-size: 11px; }
 .komuta-root .heatmap-grid > .h-head { display: flex; align-items: center; justify-content: center; text-align: center; padding: 6px 4px; font-size: 10px; color: #78716c; font-weight: 600; border-bottom: 1px solid #d6d3d1; min-height: 32px; }
 .komuta-root .heatmap-grid .h-region { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 6px 6px; min-height: 48px; color: #1c1917; font-weight: 600; font-size: 10.5px; border-bottom: 1px solid #e7e5e4; gap: 2px; overflow: hidden; }
