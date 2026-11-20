@@ -1804,9 +1804,6 @@ async function fetchPortfolio(
   const satirExpr = unit === "9le"
     ? `d.DBLMIKTAR * COALESCE(TRY_CONVERT(decimal(18,8), ue.TXTEKSAHAACIKLAMA), ISNULL(u.DBLLITRE, 0) / ${vd()})`
     : "d.DBLNETFIYAT";
-  const top10Sum = unit === "9le"
-    ? `SUM(${satirExpr})`
-    : "SUM(d.DBLNETFIYAT)";
   const eksahaJoin = unit === "9le"
     ? "LEFT JOIN dbo.TBLURUNEKSAHA ue ON ue.LNGURUNREF = u.LNGKOD AND ue.LNGEKSAHAKODU = 26"
     : "";
