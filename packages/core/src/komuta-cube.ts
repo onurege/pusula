@@ -38,7 +38,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "../../..");
 
 /** Küp şema/semantik sürümü — değişirse eski küp kullanılmaz (yeniden sync). */
-export const CUBE_FORMAT = 1;
+export const CUBE_FORMAT = 2;
 const DAY = 86_400;
 
 // ---------------------------------------------------------------------------
@@ -143,8 +143,21 @@ export async function syncKomutaCube(
   const lowerSec = Math.floor((nowDbSec - opts.lookbackDays * DAY) / DAY) * DAY;
 
   const base = "f.BYTTUR = 0 AND f.BYTDURUM = 0";
-  const invRows: Array<{ y: number; b: number; dist: number; cust: number | null; rep: number | null; ts: number; net: number }> = [];
-  const lineRows: Array<{ y: number; b: number; dist: number; prod: number; net: number; miktar: number; n: number }> = [];
+  // Facts are written chunk by chunk into staging tables (cube_*_new) so the
+  // process never holds the whole fact set as JS objects (Pernod scale).
+  // Chunks are processed in ascending date order and sorted by ts inside, so
+  // the running invoice id (iid) is globally ts-ordered — the loader relies on it.
+  const db = getLocalDb(REPO_ROOT);
+  db.exec(`
+    DROP TABLE IF EXISTS cube_inv_new; DROP TABLE IF EXISTS cube_line_new;
+    CREATE TABLE cube_inv_new (iid INTEGER PRIMARY KEY, dist INTEGER, cust INTEGER, rep INTEGER, ts INTEGER, net REAL);
+    CREATE TABLE cube_line_new (iid INTEGER, prod INTEGER, net REAL, miktar REAL, n INTEGER);
+  `);
+  const insInv = db.prepare(`INSERT INTO cube_inv_new VALUES (?,?,?,?,?,?)`);
+  const insLine = db.prepare(`INSERT INTO cube_line_new VALUES (?,?,?,?,?)`);
+  let nextIid = 0;
+  let invoiceCount = 0;
+  let lineCount = 0;
 
   // Chunk bounds as literal dates (sargable, deterministic).
   const iso = (sec: number) => new Date(sec * 1000).toISOString().slice(0, 10);
@@ -165,12 +178,13 @@ export async function syncKomutaCube(
          FROM dbo.TBLMSDFATURA f WHERE ${base} AND ${range}`,
       { limit: 50_000_000, timeoutMs: 120_000 },
     );
-    for (const r of inv.rows) {
-      invRows.push({
-        y: Number(r.y), b: Number(r.b), dist: Number(r.dist),
-        cust: asInt(r.cust), rep: asInt(r.rep), ts: naiveSec(r.ts), net: asNum(r.net),
-      });
-    }
+    const invs = inv.rows
+      .map((r) => ({
+        key: `${r.y}|${r.b}|${r.dist}`,
+        dist: Number(r.dist), cust: asInt(r.cust), rep: asInt(r.rep), ts: naiveSec(r.ts), net: asNum(r.net),
+      }))
+      .sort((x, y) => x.ts - y.ts || (x.key < y.key ? -1 : x.key > y.key ? 1 : 0));
+    const iidByKey = new Map<string, number>();
     const lines = await runReadOnly(
       `SELECT f.LNGYIL y, f.LNGBELGEKOD b, f.LNGDISTKOD dist, d.LNGURUNKOD prod,
               SUM(d.DBLNETFIYAT) net, SUM(d.DBLMIKTAR) miktar, COUNT(*) n
@@ -181,12 +195,20 @@ export async function syncKomutaCube(
         GROUP BY f.LNGYIL, f.LNGBELGEKOD, f.LNGDISTKOD, d.LNGURUNKOD`,
       { limit: 50_000_000, timeoutMs: 180_000 },
     );
-    for (const r of lines.rows) {
-      lineRows.push({
-        y: Number(r.y), b: Number(r.b), dist: Number(r.dist), prod: Number(r.prod ?? -1),
-        net: asNum(r.net), miktar: asNum(r.miktar), n: Number(r.n),
-      });
-    }
+    db.transaction(() => {
+      for (const r of invs) {
+        const iid = nextIid++;
+        iidByKey.set(r.key, iid);
+        insInv.run(iid, r.dist, r.cust, r.rep, r.ts, r.net);
+      }
+      for (const r of lines.rows) {
+        const iid = iidByKey.get(`${r.y}|${r.b}|${r.dist}`);
+        if (iid == null) continue;
+        insLine.run(iid, Number(r.prod ?? -1), asNum(r.net), asNum(r.miktar), Number(r.n));
+        lineCount++;
+      }
+    })();
+    invoiceCount += invs.length;
   }
 
   // --- Dimensions (labels + collation equivalence classes from SQL) --------
@@ -282,15 +304,15 @@ export async function syncKomutaCube(
 
   // --- Write SQLite (atomic swap) -------------------------------------------
   const buildId = `${Date.now().toString(36)}`;
-  const db = getLocalDb(REPO_ROOT);
   const write = db.transaction(() => {
     db.exec(`
       DROP TABLE IF EXISTS cube_inv; DROP TABLE IF EXISTS cube_line;
+      ALTER TABLE cube_inv_new RENAME TO cube_inv;
+      ALTER TABLE cube_line_new RENAME TO cube_line;
+      CREATE INDEX cube_line_iid ON cube_line(iid);
       DROP TABLE IF EXISTS cube_prod; DROP TABLE IF EXISTS cube_cust;
       DROP TABLE IF EXISTS cube_dist; DROP TABLE IF EXISTS cube_rep;
       DROP TABLE IF EXISTS cube_filter;
-      CREATE TABLE cube_inv (y INTEGER, b INTEGER, dist INTEGER, cust INTEGER, rep INTEGER, ts INTEGER, net REAL);
-      CREATE TABLE cube_line (y INTEGER, b INTEGER, dist INTEGER, prod INTEGER, net REAL, miktar REAL, n INTEGER);
       CREATE TABLE cube_prod (id INTEGER PRIMARY KEY, grup TEXT, grup_cls INTEGER, factor REAL, has_brand INTEGER, marka TEXT, marka_cls INTEGER);
       CREATE TABLE cube_cust (id INTEGER PRIMARY KEY, durum INTEGER, sehir TEXT, sehir_cls INTEGER, kanal TEXT, kanal_cls INTEGER, tip TEXT, tip_cls INTEGER);
       CREATE TABLE cube_dist (id INTEGER PRIMARY KEY, durum INTEGER, ad TEXT, grup TEXT, pair_cls INTEGER, has_region INTEGER, bolge_kod TEXT, bolge TEXT, kod_cls INTEGER, bolge_cls INTEGER);
@@ -298,10 +320,6 @@ export async function syncKomutaCube(
       CREATE TABLE cube_filter (kind TEXT, key TEXT, id INTEGER);
       CREATE TABLE IF NOT EXISTS cube_meta (k TEXT PRIMARY KEY, v TEXT);
     `);
-    const insInv = db.prepare(`INSERT INTO cube_inv VALUES (?,?,?,?,?,?,?)`);
-    for (const r of invRows) insInv.run(r.y, r.b, r.dist, r.cust, r.rep, r.ts, r.net);
-    const insLine = db.prepare(`INSERT INTO cube_line VALUES (?,?,?,?,?,?,?)`);
-    for (const r of lineRows) insLine.run(r.y, r.b, r.dist, r.prod, r.net, r.miktar, r.n);
     const insProd = db.prepare(`INSERT INTO cube_prod VALUES (?,?,?,?,?,?,?)`);
     for (const r of products.rows)
       insProd.run(Number(r.id), r.grup ?? null, Number(r.grup_cls), asNum(r.factor), Number(r.has_brand), r.marka ?? null, Number(r.marka_cls));
@@ -346,8 +364,8 @@ export async function syncKomutaCube(
   return {
     buildId,
     durationMs: Date.now() - t0,
-    invoices: invRows.length,
-    lines: lineRows.length,
+    invoices: invoiceCount,
+    lines: lineCount,
     products: products.rows.length,
     customers: customers.rows.length,
     fileBytes,
@@ -463,12 +481,11 @@ function loadCube(): CubeData | null {
   });
 
   const custRows = db.prepare(`SELECT * FROM cube_cust`).all() as Array<Record<string, unknown>>;
-  const invRows = db
-    .prepare(`SELECT y, b, dist, cust, rep, ts, net FROM cube_inv ORDER BY ts, y, b, dist`)
-    .all() as Array<{ y: number; b: number; dist: number; cust: number | null; rep: number | null; ts: number; net: number }>;
   const custIndex = new Map<number, number>();
   for (const r of custRows) custIndex.set(Number(r.id), custIndex.size);
-  for (const r of invRows) if (r.cust != null && !custIndex.has(r.cust)) custIndex.set(r.cust, custIndex.size);
+  for (const r of db.prepare(`SELECT DISTINCT cust FROM cube_inv WHERE cust IS NOT NULL`).iterate() as Iterable<{ cust: number }>) {
+    if (!custIndex.has(r.cust)) custIndex.set(r.cust, custIndex.size);
+  }
   const nc = custIndex.size;
   const custExists = new Uint8Array(nc);
   const custActive = new Uint8Array(nc);
@@ -530,8 +547,8 @@ function loadCube(): CubeData | null {
   }
   const repPairCls = Int32Array.from(repPairClsArr);
 
-  // Invoices
-  const n = invRows.length;
+  // Invoices — iid is dense and ts-ordered (see sync), so it is the array index.
+  const n = Number((db.prepare(`SELECT COUNT(*) c FROM cube_inv`).get() as { c: number }).c);
   const invTs = new Float64Array(n);
   const invYm = new Int32Array(n);
   const invDist = new Int32Array(n);
@@ -539,8 +556,10 @@ function loadCube(): CubeData | null {
   const invCust = new Int32Array(n);
   const invRep = new Int32Array(n);
   const invNet = new Float64Array(n);
-  const invKey = new Map<string, number>();
-  invRows.forEach((r, i) => {
+  for (const r of db.prepare(`SELECT iid, dist, cust, rep, ts, net FROM cube_inv ORDER BY iid`).iterate() as Iterable<{
+    iid: number; dist: number; cust: number | null; rep: number | null; ts: number; net: number;
+  }>) {
+    const i = r.iid;
     invTs[i] = r.ts;
     const d = new Date(r.ts * 1000);
     invYm[i] = d.getUTCFullYear() * 100 + d.getUTCMonth() + 1;
@@ -549,37 +568,27 @@ function loadCube(): CubeData | null {
     invCust[i] = r.cust == null ? -1 : custIndex.get(r.cust)!;
     invRep[i] = r.rep == null ? -1 : (repIndex.get(r.rep) ?? -1);
     invNet[i] = r.net ?? 0;
-    invKey.set(`${r.y}|${r.b}|${r.dist}`, i);
-  });
+  }
 
-  // Lines grouped by invoice (counting sort by invoice index).
-  const lineRaw = db.prepare(`SELECT y, b, dist, prod, net, miktar, n FROM cube_line`).all() as Array<{
-    y: number; b: number; dist: number; prod: number; net: number; miktar: number; n: number;
-  }>;
-  const lineInv = new Int32Array(lineRaw.length);
-  const counts = new Int32Array(n + 1);
-  lineRaw.forEach((l, j) => {
-    const i = invKey.get(`${l.y}|${l.b}|${l.dist}`) ?? -1;
-    lineInv[j] = i;
-    if (i >= 0) counts[i + 1]!++;
-  });
+  // Lines ordered by iid → contiguous per invoice.
+  const total = Number((db.prepare(`SELECT COUNT(*) c FROM cube_line`).get() as { c: number }).c);
   const lineStart = new Int32Array(n + 1);
-  for (let i = 0; i < n; i++) lineStart[i + 1] = lineStart[i]! + counts[i + 1]!;
-  const total = lineStart[n]!;
   const lineProd = new Int32Array(total);
   const lineNet = new Float64Array(total);
   const lineMiktar = new Float64Array(total);
   const lineN = new Int32Array(total);
-  const cursor = lineStart.slice(0, n);
-  lineRaw.forEach((l, j) => {
-    const i = lineInv[j]!;
-    if (i < 0) return;
-    const k = cursor[i]!++;
+  let k = 0;
+  for (const l of db.prepare(`SELECT iid, prod, net, miktar, n FROM cube_line ORDER BY iid`).iterate() as Iterable<{
+    iid: number; prod: number; net: number; miktar: number; n: number;
+  }>) {
+    lineStart[l.iid + 1]!++;
     lineProd[k] = prodIndex.get(l.prod) ?? -1;
     lineNet[k] = l.net ?? 0;
     lineMiktar[k] = l.miktar ?? 0;
     lineN[k] = l.n;
-  });
+    k++;
+  }
+  for (let i = 0; i < n; i++) lineStart[i + 1] = lineStart[i]! + lineStart[i + 1]!;
 
   // Filters
   const bolgeSets = new Map<string, Uint8Array>();
@@ -867,24 +876,29 @@ export class KomutaCubeQuery {
       ["gecen_yil", this.at(w.yoy.lower), this.at(w.yoy.upper)],
       ["iki_yil", this.at(w.twoYr.lower), this.at(w.twoYr.upper)],
     ];
-    const out: Row = {};
-    for (const [name] of wins) {
-      out[`${name}_fat`] = 0;
-      out[`${name}_det`] = 0;
-    }
+    const nw = wins.length;
+    const lo = wins.map((x) => x[1]);
+    const hi = wins.map((x) => x[2]);
+    const fat = new Float64Array(nw);
+    const det = new Float64Array(nw);
     const [a, b] = this.range(outerLo, outerHi);
     for (let i = a; i < b; i++) {
       if (!this.panelMask[i]) continue;
       const ts = c.invTs[i]!;
-      let det = 0;
-      for (let k = c.lineStart[i]!; k < c.lineStart[i + 1]!; k++) det += c.lineNet[k]!;
-      for (const [name, lo, hi] of wins) {
-        if (ts >= lo && ts < hi) {
-          (out[`${name}_fat`] as number) += c.invNet[i]!;
-          (out[`${name}_det`] as number) += det;
+      let d = 0;
+      for (let k = c.lineStart[i]!; k < c.lineStart[i + 1]!; k++) d += c.lineNet[k]!;
+      for (let j = 0; j < nw; j++) {
+        if (ts >= lo[j]! && ts < hi[j]!) {
+          fat[j]! += c.invNet[i]!;
+          det[j]! += d;
         }
       }
     }
+    const out: Row = {};
+    wins.forEach(([name], j) => {
+      out[`${name}_fat`] = fat[j];
+      out[`${name}_det`] = det[j];
+    });
     return out;
   }
 
@@ -1012,26 +1026,40 @@ export class KomutaCubeQuery {
       ["gecen_yil", this.at(w.yoy.lower), this.at(w.yoy.upper)],
       ["iki_yil_once", this.at(-760), this.at(-730)],
     ];
-    const by = new Map<number, Row>();
+    const nw = wins.length;
+    const lo = wins.map((x) => x[1]);
+    const hi = wins.map((x) => x[2]);
+    const acc = new Map<number, Float64Array>();
     const [a, b] = this.range(this.at(-w.outerScanDays), this.at(1));
+    const inW = new Uint8Array(nw);
     for (let i = a; i < b; i++) {
       if (!this.panelMask[i]) continue;
       const ts = c.invTs[i]!;
+      let any = false;
+      for (let j = 0; j < nw; j++) {
+        inW[j] = ts >= lo[j]! && ts < hi[j]! ? 1 : 0;
+        if (inW[j]) any = true;
+      }
       for (let k = c.lineStart[i]!; k < c.lineStart[i + 1]!; k++) {
         const p = c.lineProd[k]!;
         if (p < 0) continue;
         const g = c.prodGrupCls[p]!;
         if (g < 0) continue;
-        let row = by.get(g);
+        let row = acc.get(g);
         if (!row) {
-          row = { grup: c.grupLabel.get(g) ?? null, bu_ay: 0, gecen_ay: 0, uc_ay_once: 0, gecen_yil: 0, iki_yil_once: 0 };
-          by.set(g, row);
+          row = new Float64Array(nw);
+          acc.set(g, row);
         }
+        if (!any) continue;
         const v = this.lineVal(k);
-        for (const [name, lo, hi] of wins) if (ts >= lo && ts < hi) (row[name] as number) += v;
+        for (let j = 0; j < nw; j++) if (inW[j]) row[j]! += v;
       }
     }
-    return [...by.values()];
+    return [...acc.entries()].map(([g, row]) => {
+      const out: Row = { grup: c.grupLabel.get(g) ?? null };
+      wins.forEach(([name], j) => (out[name] = row[j]));
+      return out;
+    });
   }
 
   heatmap(): Row[] {
@@ -1053,7 +1081,12 @@ export class KomutaCubeQuery {
         if (inDistGrup && (!this.volume || p >= 0)) {
           const bc = c.distBolgeCls[d]!;
           bolgeCiro.set(bc, (bolgeCiro.get(bc) ?? 0) + (this.volume ? this.lineVol(k) : c.lineNet[k]!));
-          (bolgeDists.get(bc) ?? bolgeDists.set(bc, new Set()).get(bc)!).add(d);
+          let ds = bolgeDists.get(bc);
+          if (!ds) {
+            ds = new Set();
+            bolgeDists.set(bc, ds);
+          }
+          ds.add(d);
         }
         if (p >= 0) {
           const g = c.prodGrupCls[p]!;
@@ -1067,7 +1100,9 @@ export class KomutaCubeQuery {
     const topKodCls = new Set(topBolge.map(([bc]) => c.bolgeInfo.get(bc)!.kodCls));
     // agg: (kod class, grup column) → son / onceki
     const OTHER = -2;
-    const agg = new Map<string, { son: number; onceki: number }>();
+    // Numeric composite key (kod class, grup column) — avoids per-line strings.
+    const keyOf = (kc: number, col: number) => kc * 1_000_003 + (col + 2);
+    const agg = new Map<number, { son: number; onceki: number }>();
     const addWin = (win: { lower: number; upper: number }, field: "son" | "onceki") => {
       const [a, b] = this.range(this.at(win.lower), this.at(win.upper));
       for (let i = a; i < b; i++) {
@@ -1081,10 +1116,13 @@ export class KomutaCubeQuery {
           if (p < 0) continue;
           const g = c.prodGrupCls[p]!;
           const col = g >= 0 && topGrupSet.has(g) ? g : OTHER;
-          const key = `${kc}|${col}`;
-          const cur = agg.get(key) ?? { son: 0, onceki: 0 };
+          const key = keyOf(kc, col);
+          let cur = agg.get(key);
+          if (!cur) {
+            cur = { son: 0, onceki: 0 };
+            agg.set(key, cur);
+          }
           cur[field] += this.lineVal(k);
-          agg.set(key, cur);
         }
       }
     };
@@ -1096,7 +1134,7 @@ export class KomutaCubeQuery {
     for (const [bc] of topBolge) {
       const info = c.bolgeInfo.get(bc)!;
       for (const [g, label] of cols) {
-        const a = agg.get(`${info.kodCls}|${g}`);
+        const a = agg.get(keyOf(info.kodCls, g));
         rows.push({
           bolge: info.bolge,
           distSayisi: bolgeDists.get(bc)?.size ?? 0,
