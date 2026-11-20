@@ -13,7 +13,7 @@ export const FORESIGHT_CSS = `
 .komuta-root .fs-horizon button { background: var(--color-surface); color: var(--color-fg-2); border: 0; padding: 4px 12px; font-size: 12px; font-weight: 600; cursor: pointer; }
 .komuta-root .fs-horizon button + button { border-left: 1px solid var(--color-border); }
 .komuta-root .fs-horizon button[aria-pressed="true"] { background: var(--color-accent-soft); color: var(--color-accent); }
-.komuta-root .fs-horizon button:focus-visible, .komuta-root .fs-crumbs button:focus-visible, .komuta-root .fs-rowbtn:focus-visible, .komuta-root .fs-btn:focus-visible, .komuta-root .fs-seg button:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+.komuta-root .fs-horizon button:focus-visible, .komuta-root .fs-crumbs button:focus-visible, .komuta-root .fs-rowbtn:focus-visible, .komuta-root .fs-btn:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
 .komuta-root .fs-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 /* Hero */
@@ -70,11 +70,10 @@ export const FORESIGHT_CSS = `
 .komuta-root .fs-btn { font: inherit; font-size: 12px; font-weight: 600; padding: 6px 12px; border-radius: 8px; cursor: pointer; background: var(--color-surface); color: var(--color-fg-2); border: 1px solid var(--color-border); }
 .komuta-root .fs-btn:hover { border-color: var(--color-border-strong); color: var(--color-fg); }
 .komuta-root .fs-btn.primary { background: var(--color-accent-soft); color: var(--color-accent); border-color: var(--color-accent); }
-.komuta-root .fs-seg { display: inline-flex; align-self: flex-start; border: 1px solid var(--color-border); border-radius: 10px; overflow: hidden; }
-.komuta-root .fs-seg button { background: var(--color-surface); color: var(--color-fg-2); border: 0; padding: 8px 16px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
-.komuta-root .fs-seg button + button { border-left: 1px solid var(--color-border); }
-.komuta-root .fs-seg button[aria-pressed="true"] { background: var(--color-accent-soft); color: var(--color-accent); }
-.komuta-root .fs-seg button:disabled { cursor: default; color: var(--color-muted); opacity: 0.6; }
+.komuta-root .fs-inner { border-radius: 10px; }
+.komuta-root .fs-combo { display: flex; flex-direction: column; gap: 24px; }
+.komuta-root .fs-sec { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--color-fg); }
+.komuta-root .fs-empty { margin: 0; font-size: 13px; color: var(--color-muted); }
 
 /* Drill (bölge kapsamlı) */
 .komuta-root .fs-drill { overflow-x: auto; }
@@ -108,7 +107,5 @@ export const FORESIGHT_CSS = `
   .komuta-root .fs-cards, .komuta-root .fs-parts { grid-template-columns: 1fr; }
   .komuta-root .fs-hero, .komuta-root .fs-detail { padding: 16px; }
   .komuta-root .fs-hero-num { font-size: 30px; }
-  .komuta-root .fs-seg { flex-direction: column; align-self: stretch; }
-  .komuta-root .fs-seg button + button { border-left: 0; border-top: 1px solid var(--color-border); }
 }
 `;

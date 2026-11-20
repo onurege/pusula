@@ -10,11 +10,15 @@ import type {
 import { formatCompact } from "@/components/komuta/format";
 import { t as translate, type Locale } from "@/lib/i18n";
 import {
+  buildDistRows,
   buildRiskView,
-  keyOf,
+  fmtQ,
   paretoCount,
   type Horizon,
-  type RegionPlan,
+  type DistRiskRow,
+  type RiskRow,
+  type RiskScale,
+  type RiskView,
   type TFn,
 } from "@/components/komuta/foresight-directive";
 import {
@@ -26,7 +30,6 @@ import {
 import { displayName } from "@/lib/display-case";
 
 const HORIZONS: Horizon[] = [1, 3, 6];
-type TabId = "silent" | "stock";
 
 export { paretoCount };
 
@@ -49,7 +52,6 @@ export function ForesightDrill({
   const [horizon, setHorizon] = useState<Horizon>(3);
   // Detay yalnız talep üzerine: tek açık bölge → sekme → distribütör id.
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
-  const [tab, setTab] = useState<TabId>("silent");
   const [distId, setDistId] = useState<number | null>(null);
   const panelRef = useRef<HTMLElement>(null);
 
@@ -61,9 +63,7 @@ export function ForesightDrill({
       setSelectedKey(null);
       return;
     }
-    const plan = view.rows.find((r) => r.plan.key === key)?.plan;
     setSelectedKey(key);
-    setTab(plan?.silent ? "silent" : "stock");
     setDistId(null);
   }
 
@@ -97,13 +97,12 @@ export function ForesightDrill({
           key={selected.plan.key}
           panelRef={panelRef}
           snap={snap}
-          plan={selected.plan}
+          row={selected}
+          view={view}
           T={T}
           unit={unit}
           locale={locale}
           horizon={horizon}
-          tab={tab}
-          setTab={(t) => { setTab(t); setDistId(null); }}
           distId={distId}
           setDistId={setDistId}
           onClose={() => setSelectedKey(null)}
@@ -114,76 +113,237 @@ export function ForesightDrill({
 }
 
 function RegionDetail({
-  panelRef, snap, plan, T, unit, locale, horizon, tab, setTab, distId, setDistId, onClose,
+  panelRef, snap, row, view, T, unit, locale, horizon, distId, setDistId, onClose,
 }: {
   panelRef: React.RefObject<HTMLElement | null>;
   snap: CockpitForesightSnapshot;
-  plan: RegionPlan;
+  row: RiskRow;
+  view: RiskView;
   T: TFn;
   unit: string;
   locale: Locale;
   horizon: Horizon;
-  tab: TabId;
-  setTab: (t: TabId) => void;
   distId: number | null;
   setDistId: (id: number | null) => void;
   onClose: () => void;
 }) {
+  const plan = row.plan;
   const label = regionLabelOf(plan.region, T);
-  const sDists = useMemo(() => snap.silent.dists.filter((d) => keyOf(d.region) === plan.key), [snap, plan.key]);
-  const oDists = useMemo(() => snap.stockout.dists.filter((d) => keyOf(d.region) === plan.key), [snap, plan.key]);
-  const nSilent = plan.silent?.customerCount ?? 0;
-  const nStock = plan.stock?.skuCount ?? 0;
-  const tabs: { id: TabId; text: string; n: number }[] = [
-    { id: "silent", n: nSilent, text: T("foresight.detail.tab_silent", "Sessizleşen müşteriler ({n})", { n: nSilent }) },
-    { id: "stock", n: nStock, text: T("foresight.detail.tab_stock", "Stok-out ({s} ürün)", { s: nStock }) },
-  ];
+  const dists = useMemo(
+    () => buildDistRows(snap, plan.key, row.silentQ, row.stockQ, horizon),
+    [snap, plan.key, row.silentQ, row.stockQ, horizon],
+  );
+  const dist = distId != null ? dists.find((d) => d.distId === distId) ?? null : null;
+  const title = T("foresight.detail.title", "{region} — detay", { region: label });
   return (
-    <section id="fs-detail" className="fs-detail" ref={panelRef} aria-label={T("foresight.detail.title", "{region} — detay", { region: label })}>
+    <section id="fs-detail" className="fs-detail" ref={panelRef} aria-label={title}>
       <header className="fs-detail-head">
-        <h3 className="fs-detail-title">{T("foresight.detail.title", "{region} — detay", { region: label })}</h3>
+        <h3 className="fs-detail-title">{title}</h3>
         <button type="button" className="fs-btn" onClick={onClose}>
           {T("foresight.detail.close", "Kapat")}
         </button>
       </header>
       <RegionDirective plan={plan} label={label} T={T} unit={unit} locale={locale} horizon={horizon} />
-      <div className="fs-seg" role="group" aria-label={T("foresight.detail.switch", "Detay türü")}>
-        {tabs.map((x) => (
-          <button key={x.id} type="button" aria-pressed={tab === x.id} disabled={x.n === 0} onClick={() => setTab(x.id)}>
-            {x.text}
-          </button>
-        ))}
+      <div className="fs-drill">
+        <Breadcrumb T={T} regionLabel={label} distName={dist?.name ?? null} setDistId={setDistId} />
+        {dist ? (
+          <DistDetail snap={snap} dist={dist} T={T} unit={unit} horizon={horizon} />
+        ) : (
+          <DistTable dists={dists} row={row} scale={view.scale} T={T} unit={unit} horizon={horizon} setDistId={setDistId} />
+        )}
       </div>
-      {tab === "silent" ? (
-        <SilentDrill
-          dists={sDists} horizon={horizon} unit={unit} T={T}
-          regionLabel={label} distId={distId} setDistId={setDistId}
-        />
-      ) : (
-        <StockDrill
-          dists={oDists} unit={unit} T={T}
-          regionLabel={label} distId={distId} setDistId={setDistId}
-        />
-      )}
     </section>
+  );
+}
+
+/** Bölge → distribütör: bölge tablosuyla aynı dil; Toplam = bölge satırı. */
+function DistTable({
+  dists, row, scale, T, unit, horizon, setDistId,
+}: {
+  dists: DistRiskRow[];
+  row: RiskRow;
+  scale: RiskScale;
+  T: TFn;
+  unit: string;
+  horizon: Horizon;
+  setDistId: (id: number) => void;
+}) {
+  const v = (q: number) => `${fmtQ(q, scale)} ${unit}`;
+  const max = dists[0]?.totalQ ?? 0;
+  return (
+    <div className="fs-tbl-wrap fs-inner">
+      <table className="fs-rt" aria-label={T("foresight.dist.aria", "Distribütör bazında risk")}>
+        <thead>
+          <tr>
+            <th scope="col">{T("foresight.col.dist", "Distribütör")}</th>
+            <th scope="col" className="num">{T("foresight.tbl.risk", "Risk ({h} ay)", { h: horizon })}</th>
+            <th scope="col" className="num">{T("foresight.hero.chip.silent", "Sessizleşme")}</th>
+            <th scope="col" className="num">{T("foresight.hero.chip.stock", "Stok-out")}</th>
+            <th scope="col">{T("foresight.tbl.priority", "Öncelik")}</th>
+            <th scope="col"><span className="fs-sr">{T("foresight.dir.detail", "Detay")}</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          {dists.map((d) => (
+            <tr key={d.distId} onClick={() => setDistId(d.distId)}>
+              <th scope="row">
+                <button
+                  type="button"
+                  className="fs-rowbtn"
+                  onClick={(e) => { e.stopPropagation(); setDistId(d.distId); }}
+                >
+                  {displayName(d.name)}
+                </button>
+              </th>
+              <td className="num">
+                <span className="fs-riskcell">
+                  <span className="fs-riskbar" aria-hidden="true">
+                    <span style={{ width: `${max > 0 ? Math.max(2, (d.totalQ / max) * 100) : 0}%` }} />
+                  </span>
+                  <span className="fs-riskval">{v(d.totalQ)}</span>
+                </span>
+              </td>
+              <td className="num">
+                {d.customerCount > 0 ? (
+                  <>
+                    {v(d.silentQ)}
+                    <span className="fs-cellsub"> · {T("foresight.part.customers", "{n} müşteri", { n: d.customerCount })}</span>
+                  </>
+                ) : "—"}
+              </td>
+              <td className="num">
+                {d.skuCount > 0 ? (
+                  <>
+                    {v(d.stockQ)}
+                    <span className="fs-cellsub"> · {T("foresight.tbl.n_products", "{n} ürün", { n: d.skuCount })}</span>
+                  </>
+                ) : "—"}
+              </td>
+              <td className="fs-prio">
+                {d.paretoK > 0 ? T("foresight.tbl.priority_val", "{k} müşteri = %80", { k: d.paretoK }) : "—"}
+              </td>
+              <td className="fs-chev" aria-hidden="true">›</td>
+            </tr>
+          ))}
+        </tbody>
+        <tfoot>
+          <tr>
+            <th scope="row">{T("foresight.tbl.total", "Toplam")}</th>
+            <td className="num"><span className="fs-riskcell"><span className="fs-riskval">{v(row.totalQ)}</span></span></td>
+            <td className="num">{v(row.silentQ)}</td>
+            <td className="num">{v(row.stockQ)}</td>
+            <td />
+            <td />
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+  );
+}
+
+/** Tek distribütör: sessizleşen müşteriler + tükenecek ürünler, sekmesiz. */
+function DistDetail({
+  snap, dist, T, unit, horizon,
+}: { snap: CockpitForesightSnapshot; dist: DistRiskRow; T: TFn; unit: string; horizon: Horizon }) {
+  const sd = snap.silent.dists.find((d) => d.distId === dist.distId);
+  const od = snap.stockout.dists.find((d) => d.distId === dist.distId);
+  const customers = useMemo(
+    () => [...(sd?.customers ?? [])].sort((a, b) => b.monthlyVolume - a.monthlyVolume),
+    [sd],
+  );
+  const skus = useMemo(() => [...(od?.skus ?? [])].sort((a, b) => b.lostVolume - a.lostVolume), [od]);
+  const dayU = T("foresight.unit.day", "g");
+  const maxC = customers[0]?.monthlyVolume ?? 0;
+  const maxS = skus[0]?.lostVolume ?? 0;
+  return (
+    <div className="fs-combo">
+      <div>
+        <h4 className="fs-sec">{T("foresight.detail.tab_silent", "Sessizleşen müşteriler ({n})", { n: dist.customerCount })}</h4>
+        {customers.length === 0 ? (
+          <p className="fs-empty">{T("foresight.empty.silent", "Bu distribütörde sessizleşen müşteri yok.")}</p>
+        ) : (
+          <>
+            <table className="fs-table">
+              <thead>
+                <tr>
+                  <th scope="col">{T("foresight.col.customer", "Müşteri")}</th>
+                  <th scope="col" className="num">{T("foresight.col.silent_days", "Sessiz gün")}</th>
+                  <th scope="col">{T("foresight.col.loss_month", "Kayıp / ay")}</th>
+                  <th scope="col" className="num">{T("foresight.col.projection", "{h} ay projeksiyon", { h: horizon })}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {customers.map((c) => (
+                  <tr key={c.id}>
+                    <td><CustomerLink c={c} T={T} /></td>
+                    <td className="num">{c.sessizGun}</td>
+                    <td><LossBar value={c.monthlyVolume} max={maxC} unit={unit} /></td>
+                    <td className="num">{neg(c.monthlyVolume * horizon)} {unit}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p className="fs-foot">
+              {T("foresight.pareto_level", "Bu seviyede {k} müşteri kaybın %80'i", { k: sd?.paretoCount ?? 0 })}
+            </p>
+          </>
+        )}
+      </div>
+      <div>
+        <h4 className="fs-sec">{T("foresight.detail.sec_stock", "Tükenecek ürünler ({s})", { s: dist.skuCount })}</h4>
+        {skus.length === 0 ? (
+          <p className="fs-empty">{T("foresight.empty.stock", "Bu distribütörde 30 gün içinde tükenecek ürün yok.")}</p>
+        ) : (
+          <table className="fs-table">
+            <thead>
+              <tr>
+                <th scope="col">{T("foresight.col.product", "Ürün")}</th>
+                <th scope="col" className="num">{T("foresight.col.days_left", "Kalan gün")}</th>
+                <th scope="col" className="num">{T("foresight.col.daily", "Normal günlük satış")}</th>
+                <th scope="col" className="num">{T("foresight.col.turnover", "Devir")}</th>
+                <th scope="col">{T("foresight.col.loss_30", "30 günde kayıp")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {skus.map((s) => (
+                <tr key={s.skuId}>
+                  <td>
+                    <Link
+                      href={`/v3/stok-tukenme?distId=${dist.distId}`}
+                      className="fs-rowbtn"
+                      title={T("foresight.leaf.stock_hint", "Stok tükenmeyi aç")}
+                    >
+                      {displayName(s.skuName)}
+                      {s.brand && <span className="fs-sub">{displayName(s.brand)}</span>}
+                    </Link>
+                  </td>
+                  <td className="num"><DaysLeft s={s} unit={dayU} /></td>
+                  <td className="num">
+                    {formatCompact(s.forecastDailyVolume)} {T("foresight.per_day", "{unit}/gün", { unit })}
+                  </td>
+                  <td className="num">{s.turnoverDays != null ? `${Math.round(s.turnoverDays)} ${dayU}` : "—"}</td>
+                  <td><LossBar value={s.lostVolume} max={maxS} unit={unit} /></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+    </div>
   );
 }
 
 // ---------------------------------------------------------------------------
 
-type Row = { key: string; label: string; count: number; loss: number };
 type NavProps = {
   T: TFn;
-  unit: string;
   regionLabel: string;
-  distId: number | null;
+  distName: string | null;
   setDistId: (id: number | null) => void;
 };
 
 /** "{Bölge} › {Dist}" — bölge parçası distribütör listesine geri döner. */
-function Breadcrumb({
-  T, regionLabel, distName, setDistId,
-}: Pick<NavProps, "T" | "regionLabel" | "setDistId"> & { distName: string | null }) {
+function Breadcrumb({ T, regionLabel, distName, setDistId }: NavProps) {
   return (
     <nav className="fs-crumbs" aria-label={T("foresight.crumb.nav", "Detay yolu")}>
       {distName == null ? (
@@ -211,101 +371,6 @@ function LossBar({ value, max, unit }: { value: number; max: number; unit: strin
   );
 }
 
-// -- Sessizleşen müşteriler -------------------------------------------------
-
-
-function SilentDrill(props: NavProps & {
-  dists: CockpitForesightSnapshot["silent"]["dists"];
-  horizon: Horizon;
-}) {
-  const { dists, horizon, T, unit, distId, setDistId, regionLabel } = props;
-  const dist = distId != null ? dists.find((d) => d.distId === distId) ?? null : null;
-
-  const k = useMemo(() => {
-    if (dist) return dist.paretoCount; // backend tam hesap
-    const levelTotal = dists.reduce((a, d) => a + d.monthlyVolumeLoss, 0);
-    return paretoCount(dists.flatMap((d) => d.customers.map((c) => c.monthlyVolume)), 0.8, levelTotal);
-  }, [dist, dists]);
-  const foot = (
-    <p className="fs-foot">
-      {T("foresight.pareto_level", "Bu seviyede {k} müşteri kaybın %80'i", { k })}
-    </p>
-  );
-  const proj = T("foresight.col.projection", "{h} ay projeksiyon", { h: horizon });
-  const crumb = (
-    <Breadcrumb T={T} regionLabel={regionLabel} distName={dist?.distName ?? null} setDistId={setDistId} />
-  );
-
-  if (dist) {
-    const rows = [...dist.customers].sort((a, b) => b.monthlyVolume - a.monthlyVolume);
-    const max = rows[0]?.monthlyVolume ?? 0;
-    return (
-      <div className="fs-drill">
-        {crumb}
-        <table className="fs-table">
-          <thead>
-            <tr>
-              <th scope="col">{T("foresight.col.customer", "Müşteri")}</th>
-              <th scope="col" className="num">{T("foresight.col.silent_days", "Sessiz gün")}</th>
-              <th scope="col">{T("foresight.col.loss_month", "Kayıp / ay")}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((c) => (
-              <tr key={c.id}>
-                <td><CustomerLink c={c} T={T} /></td>
-                <td className="num">{c.sessizGun}</td>
-                <td><LossBar value={c.monthlyVolume} max={max} unit={unit} /></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {foot}
-      </div>
-    );
-  }
-
-  const rows: Row[] = dists
-    .filter((d) => d.customerCount > 0)
-    .map((d) => ({ key: String(d.distId), label: displayName(d.distName), count: d.customerCount, loss: d.monthlyVolumeLoss }))
-    .sort((a, b) => b.loss - a.loss);
-  const max = rows[0]?.loss ?? 0;
-  return (
-    <div className="fs-drill">
-      {crumb}
-      <table className="fs-table">
-        <thead>
-          <tr>
-            <th scope="col">{T("foresight.col.dist", "Distribütör")}</th>
-            <th scope="col" className="num">{T("foresight.col.customers", "Müşteri")}</th>
-            <th scope="col">{T("foresight.col.loss_month", "Kayıp / ay")}</th>
-            <th scope="col" className="num">{proj}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r) => (
-            <tr key={r.key}>
-              <td>
-                <button
-                  type="button"
-                  className="fs-rowbtn"
-                  onClick={() => setDistId(Number(r.key))}
-                >
-                  {r.label}
-                </button>
-              </td>
-              <td className="num">{r.count}</td>
-              <td><LossBar value={r.loss} max={max} unit={unit} /></td>
-              <td className="num">{neg(r.loss * horizon)} {unit}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      {foot}
-    </div>
-  );
-}
-
 /**
  * Müşteri satırı — customer-modal.tsx tam MapCustomer (lat/lng, risk alanları)
  * ister; öngörü verisi bunu taşımadığı için modal açılamaz. Harita ?sehir=
@@ -318,101 +383,6 @@ function CustomerLink({ c, T }: { c: ForesightSilentCustomer; T: TFn }) {
       {displayName(c.unvan)}
       {c.sehir && <span className="fs-sub">{displayName(c.sehir)}</span>}
     </Link>
-  );
-}
-
-// -- Stok-out ---------------------------------------------------------------
-
-
-function StockDrill(props: NavProps & { dists: CockpitForesightSnapshot["stockout"]["dists"] }) {
-  const { dists, T, unit, distId, setDistId, regionLabel } = props;
-  const total = useMemo(() => dists.reduce((a, d) => a + d.lostVolume, 0), [dists]);
-  const dist = distId != null ? dists.find((d) => d.distId === distId) ?? null : null;
-  const crumb = (
-    <Breadcrumb T={T} regionLabel={regionLabel} distName={dist?.distName ?? null} setDistId={setDistId} />
-  );
-
-  if (dist) {
-    const rows = [...dist.skus].sort((a, b) => b.lostVolume - a.lostVolume);
-    const max = rows[0]?.lostVolume ?? 0;
-    const dayU = T("foresight.unit.day", "g");
-    return (
-      <div className="fs-drill">
-        {crumb}
-        <table className="fs-table">
-          <thead>
-            <tr>
-              <th scope="col">{T("foresight.col.product", "Ürün")}</th>
-              <th scope="col" className="num">{T("foresight.col.days_left", "Kalan gün")}</th>
-              <th scope="col" className="num">{T("foresight.col.daily", "Normal günlük satış")}</th>
-              <th scope="col" className="num">{T("foresight.col.turnover", "Devir")}</th>
-              <th scope="col">{T("foresight.col.loss_30", "30 günde kayıp")}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((s) => (
-              <tr key={s.skuId}>
-                <td>
-                  <Link
-                    href={`/v3/stok-tukenme?distId=${dist.distId}`}
-                    className="fs-rowbtn"
-                    title={T("foresight.leaf.stock_hint", "Stok tükenmeyi aç")}
-                  >
-                    {displayName(s.skuName)}
-                    {s.brand && <span className="fs-sub">{displayName(s.brand)}</span>}
-                  </Link>
-                </td>
-                <td className="num"><DaysLeft s={s} unit={dayU} /></td>
-                <td className="num">
-                  {formatCompact(s.forecastDailyVolume)} {T("foresight.per_day", "{unit}/gün", { unit })}
-                </td>
-                <td className="num">{s.turnoverDays != null ? `${Math.round(s.turnoverDays)} ${dayU}` : "—"}</td>
-                <td><LossBar value={s.lostVolume} max={max} unit={unit} /></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    );
-  }
-
-  const rows: Row[] = dists
-    .filter((d) => d.skuCount > 0)
-    .map((d) => ({ key: String(d.distId), label: displayName(d.distName), count: d.skuCount, loss: d.lostVolume }))
-    .sort((a, b) => b.loss - a.loss);
-  const max = rows[0]?.loss ?? 0;
-  return (
-    <div className="fs-drill">
-      {crumb}
-      <table className="fs-table">
-        <thead>
-          <tr>
-            <th scope="col">{T("foresight.col.dist", "Distribütör")}</th>
-            <th scope="col" className="num">{T("foresight.col.products", "Ürün")}</th>
-            <th scope="col">{T("foresight.col.loss_30", "30 günde kayıp")}</th>
-            <th scope="col" className="num">{T("foresight.col.share", "Pay")}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r) => (
-            <tr key={r.key}>
-              <td>
-                <button
-                  type="button"
-                  className="fs-rowbtn"
-                  onClick={() => setDistId(Number(r.key))}
-                >
-                  {r.label}
-                </button>
-              </td>
-              <td className="num">{r.count}</td>
-              <td><LossBar value={r.loss} max={max} unit={unit} /></td>
-              <td className="num">{total > 0 ? `%${Math.round((r.loss / total) * 100)}` : "—"}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
   );
 }
 

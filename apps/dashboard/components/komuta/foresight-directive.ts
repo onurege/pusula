@@ -203,6 +203,58 @@ export function buildRiskView(snap: CockpitForesightSnapshot, horizon: Horizon):
   return { scale, silentQ, stockQ, totalQ, silentPct, stockPct, rows, maxRowQ: rows[0]?.totalQ ?? 0 };
 }
 
+export type DistRiskRow = {
+  distId: number;
+  name: string;
+  silentQ: number;
+  stockQ: number;
+  totalQ: number;
+  customerCount: number;
+  skuCount: number;
+  /** Backend %80 müşteri sayısı; sessizleşme yoksa 0. */
+  paretoK: number;
+};
+
+/**
+ * Bölge satırının GÖRÜNEN parçaları (silentQ/stockQ) distribütörler üzerine
+ * dağıtılır → dağıtıcı toplamları bölge satırıyla birebir aynıdır.
+ */
+export function buildDistRows(
+  snap: CockpitForesightSnapshot,
+  regionKey: string,
+  regionSilentQ: number,
+  regionStockQ: number,
+  horizon: Horizon,
+): DistRiskRow[] {
+  const sd = snap.silent.dists.filter((d) => keyOf(d.region) === regionKey);
+  const od = snap.stockout.dists.filter((d) => keyOf(d.region) === regionKey);
+  const ids = new Map<number, string>();
+  for (const d of sd) if (d.customerCount > 0) ids.set(d.distId, d.distName);
+  for (const d of od) if (d.skuCount > 0) ids.set(d.distId, d.distName);
+  const list = [...ids.entries()].map(([distId, name]) => ({
+    distId,
+    name,
+    s: sd.find((d) => d.distId === distId),
+    o: od.find((d) => d.distId === distId),
+  }));
+  const sQ = apportion(list.map((x) => (x.s ? x.s.monthlyVolumeLoss * horizon : 0)), regionSilentQ);
+  const oQ = apportion(list.map((x) => x.o?.lostVolume ?? 0), regionStockQ);
+  return list
+    .map((x, i) => ({
+      distId: x.distId,
+      name: x.name,
+      silentQ: sQ[i],
+      stockQ: oQ[i],
+      totalQ: sQ[i] + oQ[i],
+      customerCount: x.s?.customerCount ?? 0,
+      skuCount: x.o?.skuCount ?? 0,
+      paretoK: x.s && x.s.customerCount > 0 ? x.s.paretoCount : 0,
+      raw: (x.s ? x.s.monthlyVolumeLoss * horizon : 0) + (x.o?.lostVolume ?? 0),
+    }))
+    .sort((a, b) => b.totalQ - a.totalQ || b.raw - a.raw)
+    .map(({ raw: _raw, ...r }) => r);
+}
+
 /**
  * Numaralı direktif cümleleri. Sayılar `**…**` ile işaretlidir (UI kalın
  * basar, düz metin sürümü işaretleri atar).
