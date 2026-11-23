@@ -33,6 +33,7 @@ export * from "./cockpit-foresight.js";
 export * from "./auth.js";
 export * from "./st-auth.js";
 export * from "./mobile.js";
+export * from "./mobile-manager.js";
 export * from "./user-perms.js";
 
 export * from "./fold-other.js";

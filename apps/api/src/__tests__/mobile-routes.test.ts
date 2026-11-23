@@ -5,14 +5,18 @@ const core = vi.hoisted(() => {
   return {
     StScopeError,
     authenticateStDemo: vi.fn(),
+    authenticateUser: vi.fn(),
     authenticateUserST: vi.fn(),
     getCustomer360: vi.fn(),
+    getManagerKomuta: vi.fn(),
     getRepInfo: vi.fn(),
     getTodayRoute: vi.fn(),
     isStDemoLoginAllowed: vi.fn(),
     listSelectableDatabases: vi.fn((): Array<{ id: string; label: string }> => []),
     listStDemoReps: vi.fn(),
+    resolveTenantScope: vi.fn(() => ({ type: "merkez", distKods: null, cities: null })),
     runWithDbId: vi.fn((_dbId: unknown, fn: () => unknown) => fn()),
+    scopeSingleDistId: vi.fn(() => null),
     signSession: vi.fn(async () => "signed-token"),
     verifySession: vi.fn(),
   };
@@ -112,6 +116,7 @@ describe("POST /login", () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
       token: "signed-token",
+      role: "st",
       rep: { lngStKod: 33, ad: "Ayşe", lngDistKod: 90, dist: "Dist 90" },
     });
   });
@@ -123,6 +128,42 @@ describe("POST /login", () => {
     await postJson(app, "/login", { username: " ayse ", password: "x" });
 
     expect(core.authenticateUserST).toHaveBeenCalledWith("ayse", "x");
+  });
+
+  it("ST çözülemezse merkez (authenticateUser) yolu denenir ve role=merkez döner", async () => {
+    core.authenticateUserST.mockResolvedValue(null);
+    core.authenticateUser.mockResolvedValue({
+      userId: 1,
+      username: "merkezci",
+      displayName: "Merkez Kullanıcı",
+      role: "merkez",
+      allowedDistKods: [],
+    });
+    const { app } = buildApp();
+
+    const response = await postJson(app, "/login", { username: "merkezci", password: "x" });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      token: "signed-token",
+      role: "merkez",
+      manager: { ad: "Merkez Kullanıcı" },
+    });
+    expect(core.getRepInfo).not.toHaveBeenCalled();
+  });
+
+  it("merkez olmayan (dist) rol mobil raporlamaya giremez → 401", async () => {
+    core.authenticateUserST.mockResolvedValue(null);
+    core.authenticateUser.mockResolvedValue({
+      userId: 2,
+      username: "distci",
+      displayName: "Dist",
+      role: "dist",
+      allowedDistKods: [5],
+    });
+    const { app } = buildApp();
+
+    expect((await postJson(app, "/login", { username: "distci", password: "x" })).status).toBe(401);
   });
 
   it("başarısız giriş 401 ve rate-limit sayacını artırır", async () => {
@@ -168,5 +209,48 @@ describe("GET /demo-reps", () => {
     const { app } = buildApp();
     const response = await app.request("/demo-reps");
     expect(await response.json()).toEqual({ reps: [{ lngStKod: 33, ad: "Ayşe", lngDistKod: 90 }] });
+  });
+});
+
+describe("yönetici (merkez) uçları", () => {
+  const merkezSession = {
+    userId: 1,
+    username: "merkezci",
+    displayName: "Merkez",
+    role: "merkez",
+    allowedDistKods: [],
+  };
+
+  it("/manager/komuta merkez oturumuyla scope'u çözer ve getManagerKomuta döner", async () => {
+    core.verifySession.mockResolvedValue(merkezSession);
+    core.getManagerKomuta.mockResolvedValue({
+      generatedAt: "2026-01-01",
+      unit: "tl",
+      kpis: [],
+      bolgeler: [],
+      trend: [],
+    });
+    const { app } = buildApp();
+
+    const response = await app.request("/manager/komuta");
+
+    expect(response.status).toBe(200);
+    expect(core.resolveTenantScope).toHaveBeenCalledWith(merkezSession, null);
+    expect(core.getManagerKomuta).toHaveBeenCalled();
+  });
+
+  it("/manager/komuta ST oturumuyla 403 (veri çekilmez)", async () => {
+    core.verifySession.mockResolvedValue(stSession);
+    const { app } = buildApp();
+    expect((await app.request("/manager/komuta")).status).toBe(403);
+    expect(core.getManagerKomuta).not.toHaveBeenCalled();
+  });
+
+  it("/manager/me merkez profili döner", async () => {
+    core.verifySession.mockResolvedValue(merkezSession);
+    const { app } = buildApp();
+    const response = await app.request("/manager/me");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ manager: { ad: "Merkez", role: "merkez" } });
   });
 });

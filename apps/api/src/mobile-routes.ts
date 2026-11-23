@@ -18,8 +18,10 @@ import { Hono, type Context } from "hono";
 import { z } from "zod";
 import {
   authenticateStDemo,
+  authenticateUser,
   authenticateUserST,
   getCustomer360,
+  getManagerKomuta,
   getNearbyOffRoute,
   getRepInfo,
   getRepPerformance,
@@ -27,7 +29,9 @@ import {
   isStDemoLoginAllowed,
   listSelectableDatabases,
   listStDemoReps,
+  resolveTenantScope,
   runWithDbId,
+  scopeSingleDistId,
   signSession,
   StScopeError,
   verifySession,
@@ -117,21 +121,42 @@ export function createMobileRoutes(deps: MobileRouteDeps): Hono {
       if (!selection) return c.json({ error: "Geçersiz veya eksik veritabanı seçimi." }, 400);
 
       const outcome = await runWithDbId(selection.dbId, async () => {
-        const user = await authenticateRep(parsed.data);
-        if (!isStSession(user)) return null;
-        user.dbId = selection.dbId;
-        return { user, rep: await getRepInfo(user.lngStKod) };
+        const stUser = await authenticateRep(parsed.data);
+        if (isStSession(stUser)) {
+          stUser.dbId = selection.dbId;
+          const rep = await getRepInfo(stUser.lngStKod);
+          return rep ? { kind: "st" as const, user: stUser, rep } : null;
+        }
+        // Yönetici (merkez) yolu — yalnız kullanıcı adı + şifre ile; ST/demo
+        // çözülemezse denenir. Şimdilik yalnız merkez rolü mobil raporlamaya girer.
+        const username = parsed.data.username?.trim() ?? "";
+        if (username && parsed.data.password) {
+          const manager = await authenticateUser(username, parsed.data.password);
+          if (manager && manager.role === "merkez") {
+            manager.dbId = selection.dbId;
+            return { kind: "manager" as const, user: manager };
+          }
+        }
+        return null;
       });
-      if (!outcome || !outcome.rep) {
+      if (!outcome) {
         deps.recordRateLimitHit(LOGIN_BUCKET, ip, deps.rateLimitWindowMs);
         return c.json({ error: "Geçersiz kullanıcı adı veya şifre" }, 401);
       }
 
       const token = await signSession(outcome.user);
-      const { rep } = outcome;
+      if (outcome.kind === "st") {
+        const { rep } = outcome;
+        return c.json({
+          token,
+          role: "st",
+          rep: { lngStKod: rep.lngStKod, ad: rep.ad, lngDistKod: rep.lngDistKod, dist: rep.distAd },
+        });
+      }
       return c.json({
         token,
-        rep: { lngStKod: rep.lngStKod, ad: rep.ad, lngDistKod: rep.lngDistKod, dist: rep.distAd },
+        role: "merkez",
+        manager: { ad: outcome.user.displayName ?? outcome.user.username },
       });
     } catch (error) {
       return serverError(c, "/api/mobile/login", error);
@@ -225,6 +250,42 @@ export function createMobileRoutes(deps: MobileRouteDeps): Hono {
         return c.json({ error: "Bu müşteriye erişim yetkiniz yok" }, 403);
       }
       return serverError(c, "/api/mobile/customer", error);
+    }
+  });
+
+  // -------------------------------------------------------------------------
+  // Yönetici (merkez) modu — bölge-scope'lu raporlama (dashboard'un mobil hali)
+  // -------------------------------------------------------------------------
+
+  /** Geçerli merkez oturumu; yoksa null (çağıran 403 döner). Erişim politikası
+   *  şimdilik merkez-only (bkz. server.ts scopeFromRequest — aynı kural). */
+  async function managerSessionFromRequest(c: Context): Promise<UserSession | null> {
+    const session = await verifySession(deps.tokenFromRequest(c));
+    return session && session.role === "merkez" ? session : null;
+  }
+
+  routes.get("/manager/me", async (c) => {
+    const session = await managerSessionFromRequest(c);
+    if (!session) return c.json({ error: "Yönetici oturumu gerekli" }, 403);
+    return c.json({ manager: { ad: session.displayName ?? session.username, role: session.role } });
+  });
+
+  routes.get("/manager/komuta", async (c) => {
+    const session = await managerSessionFromRequest(c);
+    if (!session) return c.json({ error: "Yönetici oturumu gerekli" }, 403);
+    try {
+      const requestedDistId = parseNonNegativeInteger(c.req.query("distId"));
+      const scope = resolveTenantScope(session, requestedDistId ?? null);
+      const unit = c.req.query("unit") === "9le" ? ("9le" as const) : ("tl" as const);
+      const data = await runWithDbId(session.dbId, () =>
+        getManagerKomuta(
+          { distKods: scope.distKods, cities: scope.cities },
+          { unit, distId: scopeSingleDistId(scope) },
+        ),
+      );
+      return c.json(data);
+    } catch (error) {
+      return serverError(c, "/api/mobile/manager/komuta", error);
     }
   });
 

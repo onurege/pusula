@@ -41,7 +41,9 @@ export default function LoginScreen() {
 
   if (session.status === "loading" || databases === undefined) return <LoadingView label="Oturum kontrol ediliyor…" />;
 
-  if (session.status === "signedIn") return <Redirect href="/bugun" />;
+  if (session.status === "signedIn") {
+    return <Redirect href={session.role === "merkez" ? "/yonetici" : "/bugun"} />;
+  }
 
   const needsDb = databases.length > 1 && dbId === undefined;
 

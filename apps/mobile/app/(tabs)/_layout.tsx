@@ -1,5 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
-import { Tabs } from "expo-router";
+import { Redirect, Tabs } from "expo-router";
 import { Pressable, Text } from "react-native";
 import { RequireSession } from "@/components/RequireSession";
 import { useSession } from "@/lib/session";
@@ -15,7 +15,11 @@ const TABS: { name: string; title: string; icon: IconName; iconActive: IconName 
 ];
 
 export default function TabsLayout() {
-  const { signOut } = useSession();
+  const { session, signOut } = useSession();
+  // Yönetici (merkez) ST kabuğuna düşerse kendi ekranına dön (savunma derinliği).
+  if (session.status === "signedIn" && session.role === "merkez") {
+    return <Redirect href="/yonetici" />;
+  }
   return (
     <RequireSession>
       <Tabs

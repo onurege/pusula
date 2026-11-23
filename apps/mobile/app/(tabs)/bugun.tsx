@@ -21,7 +21,7 @@ export default function BugunScreen() {
   if (state.status === "error") return <ErrorView message={state.message} onRetry={reload} />;
 
   const { data } = state;
-  const repName = session.status === "signedIn" ? session.rep.ad : "";
+  const repName = session.status === "signedIn" && session.role === "st" ? session.rep.ad : "";
 
   return (
     <FlatList

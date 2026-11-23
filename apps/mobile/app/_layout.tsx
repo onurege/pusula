@@ -16,6 +16,7 @@ function RootStack() {
     >
       <Stack.Screen name="index" options={{ headerShown: false }} />
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+      <Stack.Screen name="yonetici" options={{ headerShown: false }} />
       <Stack.Screen name="musteri/[id]" options={{ title: "Müşteri", headerBackTitle: "Geri" }} />
     </Stack>
   );

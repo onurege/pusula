@@ -13,7 +13,40 @@ export type RepInfo = {
   distAd?: string | null;
 };
 
-export type LoginResponse = { token: string; rep: RepInfo };
+export type UserRole = "st" | "merkez";
+
+export type ManagerProfile = { ad: string };
+
+export type LoginResponse = {
+  token: string;
+  role: UserRole;
+  /** Yalnız ST girişinde. */
+  rep?: RepInfo;
+  /** Yalnız yönetici (merkez) girişinde. */
+  manager?: ManagerProfile;
+};
+
+/** Komuta özeti KPI kartı (/api/mobile/manager/komuta). */
+export type KpiCard = {
+  id: string;
+  label: string;
+  value: number;
+  format: "currency" | "count" | "percent" | "compact" | (string & {});
+  unit?: string | null;
+  delta?: number | null;
+  deltaSub?: string | null;
+};
+
+export type ManagerRegion = { bolge: string; ciro: number; deltaPct: number | null; color: string };
+export type ManagerTrendPoint = { ay: string; ciro: number };
+
+export type ManagerKomuta = {
+  generatedAt: string | null;
+  unit: string;
+  kpis: KpiCard[];
+  bolgeler: ManagerRegion[];
+  trend: ManagerTrendPoint[];
+};
 
 /** Öneri motoru tipleri (reorder / reorder-v2). Bilinmeyen değer ham gösterilir. */
 export type SuggestionType = "gecikmis" | "winback" | "caprazSatis" | (string & {});
@@ -134,6 +167,7 @@ export function getApiBase(): string {
 /* ───────────── Token saklama ───────────── */
 
 const TOKEN_KEY = "insider.saha.token";
+const ROLE_KEY = "insider.saha.role";
 
 // SecureStore web'de yok → web önizlemede localStorage.
 const isWeb = Platform.OS === "web";
@@ -151,6 +185,24 @@ export async function saveToken(token: string): Promise<void> {
 export async function clearToken(): Promise<void> {
   if (isWeb) return globalThis.localStorage?.removeItem(TOKEN_KEY);
   await SecureStore.deleteItemAsync(TOKEN_KEY);
+}
+
+/** Rol token'la birlikte saklanır → açılışta doğru /me ucu çağrılır. */
+export async function loadRole(): Promise<UserRole | null> {
+  const raw = isWeb
+    ? (globalThis.localStorage?.getItem(ROLE_KEY) ?? null)
+    : await SecureStore.getItemAsync(ROLE_KEY);
+  return raw === "merkez" ? "merkez" : raw === "st" ? "st" : null;
+}
+
+export async function saveRole(role: UserRole): Promise<void> {
+  if (isWeb) return globalThis.localStorage?.setItem(ROLE_KEY, role);
+  await SecureStore.setItemAsync(ROLE_KEY, role);
+}
+
+export async function clearRole(): Promise<void> {
+  if (isWeb) return globalThis.localStorage?.removeItem(ROLE_KEY);
+  await SecureStore.deleteItemAsync(ROLE_KEY);
 }
 
 /* ───────────── Fetch yardımcısı ───────────── */
@@ -230,11 +282,90 @@ async function readErrorMessage(res: Response): Promise<string> {
 
 /* ───────────── Uç noktalar ───────────── */
 
+function normalizeRepFromLogin(raw: unknown): RepInfo {
+  const o = (raw ?? {}) as Record<string, unknown>;
+  return {
+    lngStKod: num(o.lngStKod),
+    ad: strOrNull(o.ad) ?? "",
+    lngDistKod: numOrNull(o.lngDistKod),
+    dist: strOrNull(o.dist),
+  };
+}
+
+function normalizeLogin(raw: unknown): LoginResponse {
+  const o = (raw ?? {}) as Record<string, unknown>;
+  const token = strOrNull(o.token) ?? "";
+  const role: UserRole = o.role === "merkez" ? "merkez" : "st";
+  const manager = o.manager
+    ? { ad: strOrNull((o.manager as Record<string, unknown>).ad) ?? "Yönetici" }
+    : undefined;
+  const rep = o.rep ? normalizeRepFromLogin(o.rep) : undefined;
+  return { token, role, rep, manager };
+}
+
+function normalizeKpi(raw: unknown): KpiCard {
+  const o = (raw ?? {}) as Record<string, unknown>;
+  return {
+    id: strOrNull(o.id) ?? "",
+    label: strOrNull(o.label) ?? "",
+    value: num(o.value),
+    format: (strOrNull(o.format) ?? "compact") as KpiCard["format"],
+    unit: strOrNull(o.unit),
+    delta: numOrNull(o.delta),
+    deltaSub: strOrNull(o.deltaSub),
+  };
+}
+
+function normalizeManagerKomuta(raw: unknown): ManagerKomuta {
+  const o = (raw ?? {}) as Record<string, unknown>;
+  return {
+    generatedAt: strOrNull(o.generatedAt),
+    unit: strOrNull(o.unit) ?? "tl",
+    kpis: Array.isArray(o.kpis) ? o.kpis.map(normalizeKpi) : [],
+    bolgeler: Array.isArray(o.bolgeler)
+      ? o.bolgeler.map((b) => {
+          const r = (b ?? {}) as Record<string, unknown>;
+          return {
+            bolge: strOrNull(r.bolge) ?? "",
+            ciro: num(r.ciro),
+            deltaPct: numOrNull(r.deltaPct),
+            color: strOrNull(r.color) ?? "#888888",
+          };
+        })
+      : [],
+    trend: Array.isArray(o.trend)
+      ? o.trend.map((t) => {
+          const r = (t ?? {}) as Record<string, unknown>;
+          return { ay: strOrNull(r.ay) ?? "", ciro: num(r.ciro) };
+        })
+      : [],
+  };
+}
+
 export const api = {
   login: (input: LoginInput) =>
-    request<LoginResponse>("/api/mobile/login", { method: "POST", body: input, auth: false }),
+    request<unknown>("/api/mobile/login", { method: "POST", body: input, auth: false }).then(
+      normalizeLogin,
+    ),
 
   me: () => request<RepInfo | { rep: RepInfo }>("/api/mobile/me").then(unwrapRep),
+
+  /** Yönetici (merkez) profili — açılışta saklı merkez token'ı doğrular. */
+  managerMe: () =>
+    request<{ manager: ManagerProfile }>("/api/mobile/manager/me").then((r) => r.manager),
+
+  /** Komuta özeti (merkez). `distId` → bölgeye drill-down; `unit` → tl|9le. */
+  managerKomuta: (distId?: number, unit?: "tl" | "9le") => {
+    const qs = [
+      distId !== undefined ? `distId=${encodeURIComponent(distId)}` : "",
+      unit ? `unit=${encodeURIComponent(unit)}` : "",
+    ]
+      .filter(Boolean)
+      .join("&");
+    return request<unknown>(`/api/mobile/manager/komuta${qs ? `?${qs}` : ""}`).then(
+      normalizeManagerKomuta,
+    );
+  },
 
   routeToday: () => request<unknown>("/api/mobile/route/today").then(normalizeRoute),
 
