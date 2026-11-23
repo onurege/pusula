@@ -66,7 +66,8 @@ const JWT_SECRET = new TextEncoder().encode(resolveJwtSecret());
 
 export const AUTH_COOKIE_NAME = "enroute_auth";
 
-export type UserRole = "merkez" | "dist";
+/** `st` = saha satış temsilcisi (mobil uygulama; yalnız `/api/mobile/*`). */
+export type UserRole = "merkez" | "dist" | "st";
 
 export type UserSession = {
   userId: number;
@@ -81,6 +82,10 @@ export type UserSession = {
    * gömülür → sonraki her istek bu DB'ye yönlenir (bkz. `request-context.ts`).
    */
   dbId?: string;
+  /** Yalnız `role === "st"`: temsilcinin TBLSATISTEMSILCISI.LNGSTKOD'u. Mobil ST-scope anahtarı. */
+  lngStKod?: number;
+  /** Yalnız `role === "st"`: temsilcinin bağlı olduğu distribütör. */
+  lngDistKod?: number;
 };
 
 /**
@@ -269,6 +274,8 @@ export async function signSession(user: UserSession): Promise<string> {
     role: user.role,
     allowedDistKods: user.allowedDistKods,
     dbId: user.dbId ?? null,
+    lngStKod: user.lngStKod ?? null,
+    lngDistKod: user.lngDistKod ?? null,
   })
     .setProtectedHeader({ alg: "HS256" })
     .setExpirationTime("24h")
@@ -279,17 +286,26 @@ export async function verifySession(token: string | null | undefined): Promise<U
   if (!token) return null;
   try {
     const { payload } = await jwtVerify(token, JWT_SECRET);
-    return {
+    const session: UserSession = {
       userId: payload.userId as number,
       username: payload.username as string,
       displayName: (payload.displayName as string | null) ?? null,
       role: payload.role as UserRole,
       allowedDistKods: (payload.allowedDistKods as number[]) ?? [],
       dbId: (payload.dbId as string | null) ?? undefined,
+      lngStKod: (payload.lngStKod as number | null) ?? undefined,
+      lngDistKod: (payload.lngDistKod as number | null) ?? undefined,
     };
+    return isWellFormedStSession(session) ? session : null;
   } catch {
     return null;
   }
+}
+
+/** `st` oturumu lngStKod'suz olamaz (fail-closed); diğer roller etkilenmez. */
+function isWellFormedStSession(session: UserSession): boolean {
+  if (session.role !== "st") return true;
+  return Number.isInteger(session.lngStKod);
 }
 
 // ---------------------------------------------------------------------------

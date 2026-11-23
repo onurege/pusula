@@ -1,0 +1,32 @@
+{
+  "expo": {
+    "name": "Insider Saha",
+    "slug": "insider-saha",
+    "scheme": "insider-saha",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "tr.com.univera.insider.saha"
+    },
+    "android": {
+      "package": "tr.com.univera.insider.saha"
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "single"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      "expo-status-bar",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Yakınınızdaki müşterileri göstermek için konumunuz kullanılır."
+        }
+      ]
+    ]
+  }
+}

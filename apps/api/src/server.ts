@@ -16,6 +16,7 @@ import { z } from "zod";
 import { createAdminGate } from "./admin-gate.js";
 import { createSetupGate } from "./setup-gate.js";
 import { createReorderCustomerHandler } from "./reorder-route.js";
+import { createMobileRoutes } from "./mobile-routes.js";
 import {
   MAX_BODY_CHARS,
   buildStampedEvents,
@@ -594,12 +595,21 @@ const PUBLIC_ROUTES = new Set<string>([
   "/api/auth/logout",
   "/api/auth/distributors",
   "/api/auth/databases",
+  // Mobil Saha Asistanı: giriş + demo temsilci seçici oturumsuz açılır;
+  // diğer /api/mobile/* uçları guard'dan oturumla geçer.
+  "/api/mobile/login",
+  "/api/mobile/demo-reps",
 ]);
 
 app.use("/api/*", async (c, next) => {
   if (PUBLIC_ROUTES.has(c.req.path)) return next();
   const session = await verifySession(tokenFromRequest(c));
   if (!session) return c.json({ error: "Oturum gerekli" }, 401);
+  // Temsilci (`st`) oturumu YALNIZ mobil uçlara girebilir: merkez/dist uçları
+  // yalnız oturum varlığını kontrol ediyor olabilir, ST token'ı oralara sızmasın.
+  if (session.role === "st" && !c.req.path.startsWith("/api/mobile/")) {
+    return c.json({ error: "Bu uca erişim yetkiniz yok" }, 403);
+  }
   // Güvenlik (LOW-1 sertleştirme): tenant çok-DB İSE oturumda açık bir `dbId`
   // ZORUNLU. `dbId`'siz bir oturum (ör. çok-DB açılmadan ÖNCE edinilmiş eski
   // token) sessizce varsayılan/ilk DB'ye düşmesin — yeniden-login'e zorla.
@@ -612,6 +622,20 @@ app.use("/api/*", async (c, next) => {
   // DB'ye yönlenir. Tek-DB'de `dbId` undefined → varsayılan (bugünkü) yol.
   return runWithDbId(session.dbId, () => next());
 });
+
+// Saha Asistanı (mobil) — guard'dan SONRA bağlanır (kayıt sırası kritik);
+// login/demo-reps PUBLIC_ROUTES'ta. Mantık `mobile-routes.ts`'te.
+app.route(
+  "/api/mobile",
+  createMobileRoutes({
+    tokenFromRequest,
+    clientIp,
+    isRateLimited,
+    recordRateLimitHit,
+    loginRateLimit: LOGIN_RATE_LIMIT,
+    rateLimitWindowMs: RATE_LIMIT_WINDOW_MS,
+  }),
+);
 
 // ---------------------------------------------------------------------------
 // MERKEZİ ADMIN GATE — Security H3
