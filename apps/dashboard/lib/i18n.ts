@@ -342,6 +342,7 @@ export const EN: Record<string, string> = {
 
   // --- Komuta Köprüsü (Cockpit body — app/komuta/page.tsx canlı bölümleri) ---
   "komuta.all": "All",
+  "common.loading": "Loading…",
   "komuta.brief.empty_sub": "The commentary is generated once during the nightly update (03:00) and stays the same all day. It will arrive automatically at the next update.",
   "komuta.brief.empty_title": "Today's AI commentary isn't ready yet.",
   "komuta.calendar.days_until": "{name} in {days} days",

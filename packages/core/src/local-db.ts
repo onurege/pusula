@@ -91,7 +91,8 @@ export function getLocalDb(repoRoot: string): Database.Database {
 
     -- Generic key-value cache. Every expensive read path can stash its
     -- result here keyed by (domain, key). Reads are O(log n) via the PK
-    -- index; writes are upserts. No TTL — invalidation is manual via the
+    -- index; writes are upserts. Entries are permanent unless expires_at is
+    -- set (degraded snapshots only); otherwise invalidation is manual via the
     -- "Yenile" affordance in the UI, mirroring the map-sync pattern.
     CREATE TABLE IF NOT EXISTS cache_entries (
       domain       TEXT NOT NULL,
@@ -128,6 +129,9 @@ export function getLocalDb(repoRoot: string): Database.Database {
   // Idempotent column migrations. SQLite's CREATE TABLE IF NOT EXISTS won't
   // touch an existing table, so columns added after the initial schema must
   // be applied via ALTER TABLE guarded by pragma_table_info().
+  // Optional expiry (ISO). NULL = permanent (historic behaviour); set only for
+  // degraded snapshots so a partial result is retried instead of pinned.
+  ensureColumn(db, "cache_entries", "expires_at", "TEXT");
   ensureColumn(db, "map_customers", "kisa_ad", "TEXT");
   // md9: harita aramasında ünvan yanında müşteri kodu (TXTKOD) ve takip kodu
   // (TXTERPKOD) ile de eşleşme yapılabilsin diye sync sırasında doldurulur.

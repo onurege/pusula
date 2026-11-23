@@ -77,13 +77,12 @@ export default async function V3AktivasyonRiskPage({ searchParams }: Props) {
       ? riskWindowDaysParsed
       : 30;
 
-  let snap: AktivasyonSnapshot | null = null;
-  let err: string | null = null;
-  try {
-    snap = await getWietnauerAktivasyon<AktivasyonSnapshot>({ distId });
-  } catch (e) {
-    err = (e as Error).message;
-  }
+  // Snapshot, live risk tiers and the distributor list are independent —
+  // start all three at once instead of awaiting them one after another.
+  const snapP = getWietnauerAktivasyon<AktivasyonSnapshot>({ distId }).then(
+    (v) => ({ snap: v as AktivasyonSnapshot | null, err: null as string | null }),
+    (e: unknown) => ({ snap: null as AktivasyonSnapshot | null, err: (e as Error).message as string | null }),
+  );
 
   // Madde 13(c)(d) — `getWietnauerAktivasyon`'un kendi `riskTiers`'ı sabit
   // 30g pencere + tenant varsayılan öncelik/tier-kapsamıyla hesaplanır
@@ -97,44 +96,48 @@ export default async function V3AktivasyonRiskPage({ searchParams }: Props) {
   // (haritanın zaten her yüklemede çektiği veri hacmiyle aynı mertebede)
   // yeniden kullanmak, backend'e dokunmadan (Faz A4 kapsamı DIŞI) gerçek bir
   // config sunmanın tek yolu.
-  let liveRiskTiers: RiskTierBucket[] | null = null;
-  let liveRiskTiersErr: string | null = null;
-  if (isVisitOrderModel) {
-    try {
-      const { customers } = await listMapCustomers({
-        distKod: distId ?? undefined,
-        riskPriority,
-        riskTiersInScope,
-        riskWindowDays,
-        limit: 50000,
-      });
-      const counts = new Map<string, number>();
-      for (const c of customers) {
-        const tier = c.visitOrderRisk?.tier;
-        if (!tier) continue;
-        counts.set(tier, (counts.get(tier) ?? 0) + 1);
+  const riskP = (async (): Promise<{ tiers: RiskTierBucket[] | null; err: string | null }> => {
+    let liveRiskTiers: RiskTierBucket[] | null = null;
+    let liveRiskTiersErr: string | null = null;
+    if (isVisitOrderModel) {
+      try {
+        const { customers } = await listMapCustomers({
+          distKod: distId ?? undefined,
+          riskPriority,
+          riskTiersInScope,
+          riskWindowDays,
+          limit: 50000,
+        });
+        const counts = new Map<string, number>();
+        for (const c of customers) {
+          const tier = c.visitOrderRisk?.tier;
+          if (!tier) continue;
+          counts.set(tier, (counts.get(tier) ?? 0) + 1);
+        }
+        const toplam = [...counts.values()].reduce((a, b) => a + b, 0);
+        liveRiskTiers = [...counts.entries()].map(([tier, musteriSayi]) => ({
+          tier,
+          musteriSayi,
+          payPct: toplam > 0 ? (musteriSayi / toplam) * 100 : 0,
+        }));
+      } catch (e) {
+        // fail-soft — snap.riskTiers'a (tenant varsayılanı, sabit 30g) düş.
+        liveRiskTiersErr = (e as Error).message;
       }
-      const toplam = [...counts.values()].reduce((a, b) => a + b, 0);
-      liveRiskTiers = [...counts.entries()].map(([tier, musteriSayi]) => ({
-        tier,
-        musteriSayi,
-        payPct: toplam > 0 ? (musteriSayi / toplam) * 100 : 0,
-      }));
-    } catch (e) {
-      // fail-soft — snap.riskTiers'a (tenant varsayılanı, sabit 30g) düş.
-      liveRiskTiersErr = (e as Error).message;
     }
-  }
+    return { tiers: liveRiskTiers, err: liveRiskTiersErr };
+  })();
 
   // Distribütör dropdown'u ayrı, hataya toleranslı — bu çağrı başarısız olsa
   // bile (ör. yetki listesi alınamazsa) ana snapshot etkilenmesin. Pattern
   // ticari-yatırım (iskonto) sayfasıyla aynı.
-  let distributors: AllowedDistributor[] = [];
-  try {
-    distributors = await getAllowedDistributors();
-  } catch {
-    distributors = [];
-  }
+  const distributorsP = getAllowedDistributors().catch((): AllowedDistributor[] => []);
+
+  const [snapRes, riskRes, distributors] = await Promise.all([snapP, riskP, distributorsP]);
+  const snap = snapRes.snap;
+  const err = snapRes.err;
+  const liveRiskTiers = riskRes.tiers;
+  const liveRiskTiersErr = riskRes.err;
 
   const selectedDist = distId != null ? distributors.find((d) => d.id === distId) ?? null : null;
 

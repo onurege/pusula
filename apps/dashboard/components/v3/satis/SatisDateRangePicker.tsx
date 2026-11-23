@@ -2,6 +2,7 @@
 
 import { useRouter, usePathname, useSearchParams } from "next/navigation";
 import { useState, useTransition } from "react";
+import { PendingBar } from "@/components/ui/pending-bar";
 
 type Props = {
   /** Sunucudan doğrulanmış (server.ts `parseDateRange`) aktif aralık — yoksa null. */
@@ -59,6 +60,7 @@ export function SatisDateRangePicker({ dateFrom, dateTo }: Props) {
 
   return (
     <div className="satis-date-range">
+      <PendingBar active={isPending} />
       <label className="lbl" htmlFor="satis-date-from">
         Tarih Aralığı
       </label>

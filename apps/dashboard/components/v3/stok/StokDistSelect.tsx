@@ -4,6 +4,7 @@ import { useRouter, usePathname, useSearchParams } from "next/navigation";
 import { useTransition } from "react";
 import type { WietnauerStockDistributorSummary } from "@/lib/api";
 import { t, type Locale } from "@/lib/i18n";
+import { PendingBar } from "@/components/ui/pending-bar";
 
 type Props = {
   distributors: WietnauerStockDistributorSummary[];
@@ -43,6 +44,7 @@ export function StokDistSelect({ distributors, selectedDistId, locale = "tr" }: 
 
   return (
     <div className="stok-dist-select">
+      <PendingBar active={isPending} />
       <label htmlFor="dist-select" className="lbl">
         {t(locale, "col.distributor", "Distribütör")}
       </label>

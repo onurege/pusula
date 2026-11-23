@@ -24,6 +24,15 @@ import {
 import { productBreakdownJoin } from "./tenant/product-breakdown-sql.js";
 import { regionBreakdownJoin, regionBreakdownCodeExpr, regionBreakdownLabelExpr } from "./tenant/region-breakdown-sql.js";
 import { foldOther, sumBy } from "./fold-other.js";
+import {
+  KomutaCubeQuery,
+  cubeFetcherAllowed,
+  cubeSupports,
+  getUsableCube,
+  syncKomutaCube,
+  type CubeFetcher,
+  type CubeSyncResult,
+} from "./komuta-cube.js";
 
 /**
  * Komuta Köprüsü — CEO / Satış Direktörü ekranı için veri agregatları.
@@ -79,6 +88,13 @@ export function periyotToPeriodDays(periyot: string | null | undefined): number 
 /** `getKomutaSnapshot`'un varsayılan `periodDays`'i — mevcut hardcode "-30
  *  gün" davranışını KORUR (periyot parametresi verilmezse). */
 const DEFAULT_PERIOD_DAYS = 30;
+
+/** Küp sorgusu (varsa) — fetcher bazında izinliyse SQL yerine kullanılır. */
+type CubeQ = KomutaCubeQuery | null;
+const useCube = (cq: CubeQ, f: CubeFetcher): cq is KomutaCubeQuery => cq != null && cubeFetcherAllowed(f);
+
+/** Kısmi (en az bir fetcher'ı hata vermiş) snapshot'ların cache ömrü. */
+const DEGRADED_TTL_MS = 10 * 60_000;
 
 /** Üst sınır — birkaç fetcher (Matrix/Portfolio/PeriodScales) "geçen yıl"/
  *  "2 yıl önce" kıyas pencerelerini SABİT 800 günlük bir taban tarama
@@ -405,6 +421,7 @@ async function fetchKpis(
   grupCat: string | null = null,
   locale: KomutaLocale = "tr",
   periodDays: number = DEFAULT_PERIOD_DAYS,
+  cq: CubeQ = null,
 ): Promise<KomutaKpiCard[]> {
   // md1: seçili dönem vs bitişik ÖNCEKİ (aynı uzunlukta) dönem karşılaştırması
   // için tek seferde 4 metriği döner. SQL unit'ten bağımsız — hem ciro (TL)
@@ -558,7 +575,7 @@ async function fetchKpis(
       (SELECT TOP 1 ciro FROM top_grup) AS top_grup_ciro
     FROM son, onceki, miktar, miktar_onceki, detay_total
   `;
-  const out = await runReadOnly(sql, { limit: 1, timeoutMs: 60_000 });
+  const out = useCube(cq, "kpis") ? { rows: [cq.kpis()] } : await runReadOnly(sql, { limit: 1, timeoutMs: 60_000 });
   const r = (out.rows[0] ?? {}) as Record<string, unknown>;
 
   const sonCiro = Number(r.son_ciro ?? 0);
@@ -711,6 +728,7 @@ async function fetchRegions(
   unit: ValueUnit,
   distClause: string,
   periodDays: number = DEFAULT_PERIOD_DAYS,
+  cq: CubeQ = null,
 ): Promise<KomutaRegionRow[]> {
   // /map sayfası ile tutarlılık için şehir-bazlı agregasyon. TBLDISTGRUP
   // (bayi grubu adı) yerine TBLMUSTERI.TXTSEHIR (müşterinin şehri) → klasik
@@ -768,7 +786,7 @@ async function fetchRegions(
     FULL OUTER JOIN onceki o ON o.sehir = s.sehir
     ORDER BY ISNULL(s.ciro, 0) DESC
   `;
-  const out = await runReadOnly(sql, { limit: 200, timeoutMs: 60_000 });
+  const out = useCube(cq, "regions") ? { rows: cq.regions() } : await runReadOnly(sql, { limit: 200, timeoutMs: 60_000 });
 
   // Şehirleri klasik 7 bölgeye + Kıbrıs'a topla. Master JSON il adlarını
   // diacritic-strip normalize ile saklıyor (İSTANBUL → ISTANBUL); o yüzden
@@ -865,6 +883,7 @@ async function fetchChannels(
   unit: ValueUnit,
   distClause: string,
   periodDays: number = DEFAULT_PERIOD_DAYS,
+  cq: CubeQ = null,
 ): Promise<KomutaChannelSlice[]> {
   const pw = periodWindows(periodDays);
   const valueExpr = unitValueExpr(unit, {
@@ -891,7 +910,8 @@ async function fetchChannels(
     GROUP BY ISNULL(NULLIF(LTRIM(RTRIM(g.TXTAD)), ''), '(Grupsuz)')
     ORDER BY ciro DESC
   `;
-  const out = await runReadOnly(sql, { limit: 5, timeoutMs: 30_000 });
+  const cubeCh = useCube(cq, "channels") ? cq.channels() : null;
+  const out = cubeCh ? { rows: cubeCh.rows } : await runReadOnly(sql, { limit: 5, timeoutMs: 30_000 });
 
   // Toplam — yüzde hesabı için (tüm müşteri grupları, top 5 dışındakiler dahil)
   const totSql = `
@@ -905,7 +925,7 @@ async function fetchChannels(
       AND f.TRHISLEMTARIHI <  DATEADD(day, ${pw.son.upper}, ${sqlNow()})
       ${distClause}
   `;
-  const totOut = await runReadOnly(totSql, { limit: 1, timeoutMs: 20_000 });
+  const totOut = cubeCh ? { rows: [{ tot: cubeCh.total }] } : await runReadOnly(totSql, { limit: 1, timeoutMs: 20_000 });
   const total = Number((totOut.rows[0] ?? { tot: 0 }).tot ?? 0);
 
   return out.rows.map((r, i) => {
@@ -933,7 +953,7 @@ async function fetchChannels(
  *   - Baz: SUM(DBLNETTUTAR), BYTTUR=0 AND BYTDURUM=0, m.BYTDURUM=0
  *   - Kanal: ISNULL(NULLIF(LTRIM(RTRIM(g.TXTAD)),''),'(Grupsuz)')
  */
-async function fetchChannelMonthly(unit: ValueUnit, distClause: string): Promise<KomutaChannelMonthlyRow[]> {
+async function fetchChannelMonthly(unit: ValueUnit, distClause: string, cq: CubeQ = null): Promise<KomutaChannelMonthlyRow[]> {
   const rowExpr = unit === "9le"
     ? `d9.DBLMIKTAR * COALESCE(TRY_CONVERT(decimal(18,8), ue.TXTEKSAHAACIKLAMA), ISNULL(u.DBLLITRE, 0) / ${vd()})`
     : "f.DBLNETTUTAR";
@@ -971,7 +991,7 @@ async function fetchChannelMonthly(unit: ValueUnit, distClause: string): Promise
              CASE WHEN tk.kanal IS NOT NULL THEN b.kanal ELSE 'Diğer' END
     ORDER BY b.yil, b.ay
   `;
-  const out = await runReadOnly(sql, { limit: 200, timeoutMs: 30_000 });
+  const out = useCube(cq, "channelMonthly") ? { rows: cq.channelMonthly() } : await runReadOnly(sql, { limit: 200, timeoutMs: 30_000 });
   const monthsTR = [
     "Oca", "Şub", "Mar", "Nis", "May", "Haz",
     "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara",
@@ -1003,7 +1023,7 @@ async function fetchChannelMonthly(unit: ValueUnit, distClause: string): Promise
 //
 // Pencere: son 12 ay. Müşterinin Müşteri Tipi sahası boşsa "(Tanımsız)"
 // fallback kategorisine düşer.
-async function fetchChannelByCustomerType(unit: ValueUnit, distClause: string): Promise<KomutaChannelMonthlyRow[]> {
+async function fetchChannelByCustomerType(unit: ValueUnit, distClause: string, cq: CubeQ = null): Promise<KomutaChannelMonthlyRow[]> {
   const rowExpr = unit === "9le"
     ? `d9.DBLMIKTAR * COALESCE(TRY_CONVERT(decimal(18,8), ue.TXTEKSAHAACIKLAMA), ISNULL(u.DBLLITRE, 0) / ${vd()})`
     : "f.DBLNETTUTAR";
@@ -1045,7 +1065,7 @@ async function fetchChannelByCustomerType(unit: ValueUnit, distClause: string): 
              CASE WHEN tk.kanal IS NOT NULL THEN b.kanal ELSE 'Diğer' END
     ORDER BY b.yil, b.ay
   `;
-  const out = await runReadOnly(sql, { limit: 250, timeoutMs: 45_000 });
+  const out = useCube(cq, "channelByType") ? { rows: cq.channelByType() } : await runReadOnly(sql, { limit: 250, timeoutMs: 45_000 });
   const monthsTR = [
     "Oca", "Şub", "Mar", "Nis", "May", "Haz",
     "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara",
@@ -1066,7 +1086,7 @@ async function fetchChannelByCustomerType(unit: ValueUnit, distClause: string): 
 // 12 aylık trend
 // ---------------------------------------------------------------------------
 
-async function fetchMonthlyTrend(unit: ValueUnit, distClause: string): Promise<KomutaMonthlyBar[]> {
+async function fetchMonthlyTrend(unit: ValueUnit, distClause: string, cq: CubeQ = null): Promise<KomutaMonthlyBar[]> {
   const valueExpr = unitValueExpr(unit, {
     faturaTL: "f.DBLNETTUTAR",
     miktarAlias: "d9.DBLMIKTAR",
@@ -1088,7 +1108,7 @@ async function fetchMonthlyTrend(unit: ValueUnit, distClause: string): Promise<K
     GROUP BY DATEPART(year, f.TRHISLEMTARIHI), DATEPART(month, f.TRHISLEMTARIHI)
     ORDER BY yil, ay
   `;
-  const out = await runReadOnly(sql, { limit: 30, timeoutMs: 30_000 });
+  const out = useCube(cq, "monthlyTrend") ? { rows: cq.monthlyTrend() } : await runReadOnly(sql, { limit: 30, timeoutMs: 30_000 });
   const monthsTR = ["Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara"];
   const today = currentDate();
 
@@ -1253,6 +1273,7 @@ type PeriodScales = {
 async function fetchPeriodScales(
   distClause: string,
   periodDays: number = DEFAULT_PERIOD_DAYS,
+  cq: CubeQ = null,
 ): Promise<PeriodScales> {
   // md1: buAy/gecenAy/gecenYil/ikiYilOnce periodDays'e göre ölçeklenir —
   // bunlar Matrix/Portfolio'daki yüzdelik kıyaslara (yoyPct/twoYrPct) giren
@@ -1301,7 +1322,7 @@ async function fetchPeriodScales(
       fpp.iki_yil_fat, dpp.iki_yil_det
     FROM fatura_per_period fpp, detay_per_period dpp
   `;
-  const out = await runReadOnly(sql, { limit: 1, timeoutMs: 90_000 });
+  const out = useCube(cq, "scales") ? { rows: [cq.scales()] } : await runReadOnly(sql, { limit: 1, timeoutMs: 90_000 });
   const r = (out.rows[0] ?? {}) as Record<string, unknown>;
   const ratio = (fatura: unknown, detay: unknown): number => {
     const f = Number(fatura ?? 0);
@@ -1374,6 +1395,7 @@ async function fetchMatrix(
   unit: ValueUnit,
   distClause: string,
   periodDays: number = DEFAULT_PERIOD_DAYS,
+  cq: CubeQ = null,
 ): Promise<KomutaMatrixRow[]> {
   // Detay-bazlı per-row value — TL ise DBLNETFIYAT, 9LE ise DBLMIKTAR × çarpan.
   const rowExpr = unit === "9le"
@@ -1420,7 +1442,7 @@ async function fetchMatrix(
     FROM raw
     GROUP BY grup
   `;
-  const out = await runReadOnly(sql, { limit: 500, timeoutMs: 90_000 });
+  const out = useCube(cq, "matrix") ? { rows: cq.matrix() } : await runReadOnly(sql, { limit: 500, timeoutMs: 90_000 });
   const tierMaster = await loadTierMaster();
   // PeriodScales sadece TL modunda anlamlı (detay DBLNETFIYAT → fatura
   // DBLNETTUTAR oranı). 9LE modunda her iki taraf zaten 9LE — scale=1.
@@ -1483,6 +1505,7 @@ async function fetchHeatmap(
   unit: ValueUnit,
   distClause: string,
   periodDays: number = DEFAULT_PERIOD_DAYS,
+  cq: CubeQ = null,
 ): Promise<KomutaHeatmapRow[]> {
   // Top bölgeler ve top gruplar tespit edilir, sonra pivot.
   // dist_grup CTE: distribütör → coğrafi bölge eşlemesi. Kaynak tenant'a göre
@@ -1606,7 +1629,7 @@ async function fetchHeatmap(
     LEFT JOIN agg a ON a.bolgeKod = tb.bolgeKod AND a.grup = tg.grup
     ORDER BY tb.ciro DESC, tg.ciro DESC
   `;
-  const out = await runReadOnly(sql, { limit: 100, timeoutMs: 120_000 });
+  const out = useCube(cq, "heatmap") ? { rows: cq.heatmap() } : await runReadOnly(sql, { limit: 100, timeoutMs: 120_000 });
 
   // Pivot by bolge
   const byBolge: Map<string, KomutaHeatmapRow> = new Map();
@@ -1649,6 +1672,7 @@ async function fetchTopReps(
   unit: ValueUnit,
   distClause: string,
   periodDays: number = DEFAULT_PERIOD_DAYS,
+  cq: CubeQ = null,
 ): Promise<KomutaRep[]> {
   const pw = periodWindows(periodDays);
   // 9LE modunda fatura toplamını detay × ek saha 26 ile değiştir.
@@ -1688,7 +1712,7 @@ async function fetchTopReps(
     GROUP BY st.TXTSTAD, d.TXTAD
     ORDER BY ciro DESC
   `;
-  const out = await runReadOnly(sql, { limit: 10, timeoutMs: 30_000 });
+  const out = useCube(cq, "reps") ? { rows: cq.reps() } : await runReadOnly(sql, { limit: 10, timeoutMs: 30_000 });
   return out.rows.map((r, i) => ({
     rank: i + 1,
     ad: String(r.ad ?? ""),
@@ -1706,6 +1730,7 @@ async function fetchTopDists(
   unit: ValueUnit,
   distClause: string,
   periodDays: number = DEFAULT_PERIOD_DAYS,
+  cq: CubeQ = null,
 ): Promise<KomutaTopDist[]> {
   const pw = periodWindows(periodDays);
   // 9LE modunda fatura toplamını detay × ek saha 26 ile değiştir.
@@ -1741,7 +1766,7 @@ async function fetchTopDists(
     GROUP BY d.TXTAD, d.TXTGRUP
     ORDER BY ciro DESC
   `;
-  const out = await runReadOnly(sql, { limit: 10, timeoutMs: 30_000 });
+  const out = useCube(cq, "topDists") ? { rows: cq.topDists() } : await runReadOnly(sql, { limit: 10, timeoutMs: 30_000 });
   return out.rows.map((r, i) => ({
     rank: i + 1,
     ad: String(r.ad ?? ""),
@@ -1755,11 +1780,44 @@ async function fetchTopDists(
 // Marka Portföyü · 2 Yıllık Yörünge
 // ---------------------------------------------------------------------------
 
+export type PortfolioAgg = {
+  grup: string;
+  /** Rows of this group inside the current ("son") window. */
+  sonN: number;
+  /** Current-window value used for Top 8 ranking. */
+  sortCiro: number;
+  bu: number;
+  one_y: number;
+  two_y: number;
+};
+
+/**
+ * Top 8 groups (by current-window value, only groups that sold in the window)
+ * followed by one "Diğer" row summing every other group — the shape the old
+ * SQL `top8` + `UNION ALL Diğer` produced. Pure; exported for tests.
+ */
+export function foldPortfolioTop8(aggs: PortfolioAgg[]): PortfolioAgg[] {
+  const top8 = aggs
+    .filter((a) => a.sonN > 0)
+    .sort((x, y) => y.sortCiro - x.sortCiro)
+    .slice(0, 8);
+  const topSet = new Set(top8.map((a) => a.grup));
+  const other: PortfolioAgg = { grup: "Diğer", sonN: 0, sortCiro: -1, bu: 0, one_y: 0, two_y: 0 };
+  for (const a of aggs) {
+    if (topSet.has(a.grup)) continue;
+    other.bu += a.bu;
+    other.one_y += a.one_y;
+    other.two_y += a.two_y;
+  }
+  return [...top8, other];
+}
+
 async function fetchPortfolio(
   scales: PeriodScales,
   unit: ValueUnit,
   distClause: string,
   periodDays: number = DEFAULT_PERIOD_DAYS,
+  cq: CubeQ = null,
 ): Promise<KomutaPortfolioRow[]> {
   // md1: `bu`/`one_y`/`two_y` ÜÇÜ de periodDays'e göre AYNI genişlikte
   // ölçeklenir — yoyPct (bu vs one_y) VE twoYrPct (bu vs two_y) ikisi de bu
@@ -1770,77 +1828,49 @@ async function fetchPortfolio(
   const satirExpr = unit === "9le"
     ? `d.DBLMIKTAR * COALESCE(TRY_CONVERT(decimal(18,8), ue.TXTEKSAHAACIKLAMA), ISNULL(u.DBLLITRE, 0) / ${vd()})`
     : "d.DBLNETFIYAT";
-  const top10Sum = unit === "9le"
-    ? `SUM(${satirExpr})`
-    : "SUM(d.DBLNETFIYAT)";
   const eksahaJoin = unit === "9le"
     ? "LEFT JOIN dbo.TBLURUNEKSAHA ue ON ue.LNGURUNREF = u.LNGKOD AND ue.LNGEKSAHAKODU = 26"
     : "";
+  // One pass over the outer window. The previous shape referenced the 3-year
+  // `raw` CTE twice (top8 join + "Diğer" branch) plus a separate top8 scan;
+  // SQL Server does not materialize CTEs, so that was three detail scans.
+  // Top 8 + "Diğer" folding now happens in JS on ~100 grouped rows.
   const sql = `
-    WITH top8 AS (
-      SELECT TOP 8
-        COALESCE(g.TXTAD, u.TXTAD) AS grup,
-        ${top10Sum} AS ciro
-      FROM dbo.TBLMSDFATURA f
-      INNER JOIN dbo.TBLMSDBELGEDETAY d
-        ON d.LNGYIL = f.LNGYIL
-       AND d.LNGFATURAKOD = f.LNGBELGEKOD
-       AND d.LNGDISTKOD = f.LNGDISTKOD
-      INNER JOIN dbo.TBLURUN u ON u.LNGKOD = d.LNGURUNKOD
-      ${eksahaJoin}
-      LEFT JOIN dbo.TBLURUNGRUP g
-        ON g.TXTKOD = u.TXTURUNGRUPKOD
-      WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
-        AND f.TRHISLEMTARIHI >= DATEADD(day, ${pw.son.lower}, ${sqlNow()})
-        AND f.TRHISLEMTARIHI <  DATEADD(day, ${pw.son.upper}, ${sqlNow()})
-        AND COALESCE(g.TXTAD, u.TXTAD) IS NOT NULL
-        ${distClause}
-      GROUP BY COALESCE(g.TXTAD, u.TXTAD)
-      ORDER BY ciro DESC
-    ),
-    raw AS (
-      SELECT
-        COALESCE(g.TXTAD, u.TXTAD) AS grup,
-        f.TRHISLEMTARIHI            AS tarih,
-        ${satirExpr} AS satir
-      FROM dbo.TBLMSDFATURA f
-      INNER JOIN dbo.TBLMSDBELGEDETAY d
-        ON d.LNGYIL = f.LNGYIL
-       AND d.LNGFATURAKOD = f.LNGBELGEKOD
-       AND d.LNGDISTKOD = f.LNGDISTKOD
-      INNER JOIN dbo.TBLURUN u ON u.LNGKOD = d.LNGURUNKOD
-      ${eksahaJoin}
-      LEFT JOIN dbo.TBLURUNGRUP g
-        ON g.TXTKOD = u.TXTURUNGRUPKOD
-      WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
-        AND f.TRHISLEMTARIHI >= DATEADD(day, -${pw.outerScanDays}, ${sqlNow()})
-        AND f.TRHISLEMTARIHI <  DATEADD(day, 1, ${sqlNow()})
-        ${distClause}
-    )
-    SELECT grup, bu, one_y, two_y FROM (
-      SELECT
-        t.grup AS grup,
-        SUM(CASE WHEN raw.tarih >= DATEADD(day, ${pw.son.lower}, ${sqlNow()})   THEN raw.satir ELSE 0 END) AS bu,
-        SUM(CASE WHEN raw.tarih >= DATEADD(day, ${pw.yoy.lower}, ${sqlNow()})  AND raw.tarih < DATEADD(day, ${pw.yoy.upper}, ${sqlNow()}) THEN raw.satir ELSE 0 END) AS one_y,
-        SUM(CASE WHEN raw.tarih >= DATEADD(day, ${pw.twoYr.lower}, ${sqlNow()})  AND raw.tarih < DATEADD(day, ${pw.twoYr.upper}, ${sqlNow()}) THEN raw.satir ELSE 0 END) AS two_y,
-        t.ciro AS sort_ciro, 0 AS is_other
-      FROM top8 t
-      LEFT JOIN raw ON raw.grup = t.grup
-      GROUP BY t.grup, t.ciro
-      UNION ALL
-      -- md18: Top8 dışı tüm gruplar tek "Diğer" satırında.
-      SELECT
-        N'Diğer' AS grup,
-        SUM(CASE WHEN raw.tarih >= DATEADD(day, ${pw.son.lower}, ${sqlNow()})   THEN raw.satir ELSE 0 END) AS bu,
-        SUM(CASE WHEN raw.tarih >= DATEADD(day, ${pw.yoy.lower}, ${sqlNow()})  AND raw.tarih < DATEADD(day, ${pw.yoy.upper}, ${sqlNow()}) THEN raw.satir ELSE 0 END) AS one_y,
-        SUM(CASE WHEN raw.tarih >= DATEADD(day, ${pw.twoYr.lower}, ${sqlNow()})  AND raw.tarih < DATEADD(day, ${pw.twoYr.upper}, ${sqlNow()}) THEN raw.satir ELSE 0 END) AS two_y,
-        -1 AS sort_ciro, 1 AS is_other
-      FROM raw
-      WHERE raw.grup IS NOT NULL AND raw.grup NOT IN (SELECT grup FROM top8)
-    ) x
-    ORDER BY is_other, sort_ciro DESC
+    SELECT
+      COALESCE(g.TXTAD, u.TXTAD) AS grup,
+      SUM(CASE WHEN f.TRHISLEMTARIHI >= DATEADD(day, ${pw.son.lower}, ${sqlNow()})
+                AND f.TRHISLEMTARIHI <  DATEADD(day, ${pw.son.upper}, ${sqlNow()}) THEN 1 ELSE 0 END) AS son_n,
+      SUM(CASE WHEN f.TRHISLEMTARIHI >= DATEADD(day, ${pw.son.lower}, ${sqlNow()})
+                AND f.TRHISLEMTARIHI <  DATEADD(day, ${pw.son.upper}, ${sqlNow()}) THEN ${satirExpr} ELSE 0 END) AS sort_ciro,
+      SUM(CASE WHEN f.TRHISLEMTARIHI >= DATEADD(day, ${pw.son.lower}, ${sqlNow()}) THEN ${satirExpr} ELSE 0 END) AS bu,
+      SUM(CASE WHEN f.TRHISLEMTARIHI >= DATEADD(day, ${pw.yoy.lower}, ${sqlNow()}) AND f.TRHISLEMTARIHI < DATEADD(day, ${pw.yoy.upper}, ${sqlNow()}) THEN ${satirExpr} ELSE 0 END) AS one_y,
+      SUM(CASE WHEN f.TRHISLEMTARIHI >= DATEADD(day, ${pw.twoYr.lower}, ${sqlNow()}) AND f.TRHISLEMTARIHI < DATEADD(day, ${pw.twoYr.upper}, ${sqlNow()}) THEN ${satirExpr} ELSE 0 END) AS two_y
+    FROM dbo.TBLMSDFATURA f
+    INNER JOIN dbo.TBLMSDBELGEDETAY d
+      ON d.LNGYIL = f.LNGYIL
+     AND d.LNGFATURAKOD = f.LNGBELGEKOD
+     AND d.LNGDISTKOD = f.LNGDISTKOD
+    INNER JOIN dbo.TBLURUN u ON u.LNGKOD = d.LNGURUNKOD
+    ${eksahaJoin}
+    LEFT JOIN dbo.TBLURUNGRUP g
+      ON g.TXTKOD = u.TXTURUNGRUPKOD
+    WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
+      AND f.TRHISLEMTARIHI >= DATEADD(day, -${pw.outerScanDays}, ${sqlNow()})
+      AND f.TRHISLEMTARIHI <  DATEADD(day, 1, ${sqlNow()})
+      AND COALESCE(g.TXTAD, u.TXTAD) IS NOT NULL
+      ${distClause}
+    GROUP BY COALESCE(g.TXTAD, u.TXTAD)
   `;
-  const out = await runReadOnly(sql, { limit: 15, timeoutMs: 90_000 });
+  const grouped = useCube(cq, "portfolio") ? { rows: cq.portfolio() } : await runReadOnly(sql, { limit: 5000, timeoutMs: 90_000 });
+  const aggs: PortfolioAgg[] = grouped.rows.map((r) => ({
+    grup: String(r.grup ?? ""),
+    sonN: Number(r.son_n ?? 0),
+    sortCiro: Number(r.sort_ciro ?? 0),
+    bu: Number(r.bu ?? 0),
+    one_y: Number(r.one_y ?? 0),
+    two_y: Number(r.two_y ?? 0),
+  }));
+  const out = { rows: foldPortfolioTop8(aggs) as Array<Record<string, unknown>> };
   const tierMaster = await loadTierMaster();
   // 9LE modunda PeriodScales (fatura/detay normalize katsayısı) anlamsız —
   // çünkü 9LE her zaman detaydan hesaplanır, fatura↔detay normalize gerekmez.
@@ -1881,6 +1911,7 @@ type CustomerTypeBrandRaw = { tip: string; marka: string; ciro: number; miktar: 
 async function fetchCustomerTypeBrand(
   distClause: string,
   periodDays: number = DEFAULT_PERIOD_DAYS,
+  cq: CubeQ = null,
 ): Promise<KomutaCustomerTypeBrandSnapshot> {
   const pw = periodWindows(periodDays);
   const productMeta = getProductBreakdownMeta();
@@ -1916,7 +1947,7 @@ async function fetchCustomerTypeBrand(
     GROUP BY tip, marka
     ORDER BY SUM(ciro) DESC
   `;
-  const out = await runReadOnly(sql, { limit: 3000, timeoutMs: 45_000 });
+  const out = useCube(cq, "customerTypeBrand") ? { rows: cq.customerTypeBrand() } : await runReadOnly(sql, { limit: 3000, timeoutMs: 45_000 });
   const raw: CustomerTypeBrandRaw[] = out.rows.map((r) => ({
     tip: String(r.tip ?? "(Tanımsız)"),
     marka: String(r.marka ?? ""),
@@ -2167,21 +2198,6 @@ async function fetchBrief(snap: Omit<KomutaSnapshot, "brief">, ctx: BriefContext
 // ---------------------------------------------------------------------------
 
 /**
- * Detects a fundamentally-empty snapshot — most/all SQL fetchers failed.
- * Used to skip caching so the next load triggers a fresh attempt instead
- * of serving stale emptiness.
- */
-function isEmptySnapshot(s: KomutaSnapshot): boolean {
-  return (
-    s.kpis.length === 0 &&
-    s.regions.length === 0 &&
-    s.matrix.length === 0 &&
-    s.reps.length === 0 &&
-    s.portfolio.length === 0
-  );
-}
-
-/**
  * Geçmiş değerleri (gecenAy, ucAyOnce, gecenYil, ikiYilOnce, ciroPrev,
  * portfolio.oneYearAgo, portfolio.twoYearsAgo, monthlyTrend) TÜFE multiplier
  * ile bugünün parasına çevirir + YoY/2yr%'leri buna göre yeniden hesaplar.
@@ -2335,7 +2351,7 @@ export type KomutaFacets = {
  * kullanır. normalizeProvince JS'te olduğu için şehir eşlemesi burada (SQL değil)
  * yapılır — distinct şehir listesi çekilip region master'a göre gruplanır. Cache'li.
  */
-async function getRegionCityMap(): Promise<Map<string, string[]>> {
+export async function getRegionCityMap(): Promise<Map<string, string[]>> {
   const result = await withCache<[string, string[]][]>(
     CACHE_DOMAIN,
     "region-city-map-v1",
@@ -2449,8 +2465,22 @@ export async function getKomutaSnapshot(
      *  ile çözülmüş gün sayısı. Verilmezse (ya da geçersizse) 30 — KPI
      *  şeridinin bugünkü sabit "-30 gün" davranışı AYNEN korunur. */
     periodDays?: number;
+    /** AI brief üret (LLM). Varsayılan: forceRefresh. Warm yalnız varsayılan
+     *  görünüm anahtarları için true geçer; diğer periyotlar brief'siz ısınır. */
+    brief?: boolean;
+    /** Hesap motoru: "auto" (varsayılan) küp kullanılabilirse küp, değilse
+     *  MSSQL; "sql" daima MSSQL; "cube" küp zorunlu (yoksa hata). Parite
+     *  testleri ve teşhis için — HTTP katmanı bunu geçirmez. */
+    engine?: "auto" | "sql" | "cube";
   } = {},
 ): Promise<KomutaSnapshot> {
+  // Reel TL is a pure JS transform of the nominal snapshot: serve it from the
+  // nominal cache entry instead of a separate key (and a separate cold fan-out).
+  if (options.reelTL) {
+    const nominal = await getKomutaSnapshot({ ...options, reelTL: false });
+    const inflation = await loadInflation();
+    return applyReelTL(nominal, inflation);
+  }
   const unit: ValueUnit = options.unit === "9le" ? "9le" : "tl";
   const locale: KomutaLocale = options.locale === "en" ? "en" : "tr";
   const periodDays = resolvePeriodDays(options.periodDays);
@@ -2532,14 +2562,42 @@ export async function getKomutaSnapshot(
   //     bunları da doğal olarak invalidate eder).
   // v14: Top Marka Payı KPI deltaSub artık birim-duyarlı — hacim modunda marka
   //     alt satırı ₺ yerine hacim (70cl) gösteriyor (eski cache'te ₺ donmuştu).
-  const CACHE_VERSION = "v14";
+  // v15: reel TL artık nominal anahtardan türetiliyor (anahtarda reel/nominal
+  //     segmenti yok); kısmi (bazı fetcher'ları hata vermiş) snapshot'lar kısa
+  //     TTL ile yazılıyor. Bump, eski kalıcı boş/kısmi girdileri de düşürür.
+  const CACHE_VERSION = "v15";
+  // Set when any fetcher fell back to its empty default — the snapshot is then
+  // cached briefly (DEGRADED_TTL_MS) instead of being pinned until next warm.
+  let degraded = false;
+  // Fact cube (komuta-cube.ts): when usable for this request, every fetcher
+  // reads it instead of MSSQL. Unsupported requests (per-user city limits,
+  // a filter value the cube has no map for, stale/missing cube) use SQL.
+  const engine = options.engine ?? "auto";
+  let cq: KomutaCubeQuery | null = null;
+  if (engine !== "sql") {
+    const cube = getUsableCube();
+    const supported = cube != null && cities == null && cubeSupports(cube, { bolge, kanal, urunGrup });
+    if (cube && supported) {
+      cq = new KomutaCubeQuery(cube, {
+        unit,
+        distKods: effectiveDistKods,
+        bolge,
+        kanal,
+        urunGrup,
+        windows: periodWindows(periodDays),
+      });
+    } else if (engine === "cube") {
+      throw new Error("[komuta] küp bu istek için kullanılamıyor (yok/bayat/desteklenmeyen filtre)");
+    }
+  }
   const cacheKey = [
     CACHE_VERSION,
-    options.reelTL ? "reel" : "nominal",
     unit,
     scopeKey,
     locale,
     `pd${periodDays}`,
+    // A cube rebuild yields new numbers → new key; SQL-path keys unchanged.
+    ...(cq ? [`cube${cq.buildId}`] : []),
   ].join("-");
   const cached = await withCache<KomutaSnapshot>(
     CACHE_DOMAIN,
@@ -2547,8 +2605,11 @@ export async function getKomutaSnapshot(
     async () => {
       // Önce her dönem için fatura/detay scale factor'ları çek — Matrix ve
       // Portfolio bunlarla detay-tabanı TL'leri fatura-tabanına çevirir.
-      const scales = await fetchPeriodScales(distClauseGrup, periodDays).catch((e) => {
-        console.error("[komuta scales]", e);
+      // Scales only feed Matrix/Portfolio — start it alongside the other
+      // fetchers instead of serially in front of them.
+      const scalesP = fetchPeriodScales(distClauseGrup, periodDays, cq).catch((e) => {
+        degraded = true;
+          console.error("[komuta scales]", e);
         return { buAy: 1, gecenAy: 1, ucAyOnce: 1, gecenYil: 1, ikiYilOnce: 1 };
       });
 
@@ -2570,55 +2631,67 @@ export async function getKomutaSnapshot(
       ] = await Promise.all([
         // KPI: ürün grubu aktifse line-level (base distClause + grupCat detay filtresi).
         // md1: son/önceki pencereleri periodDays'e bağlı.
-        fetchKpis(unit, distClause, grupCat, locale, periodDays).catch((e) => {
+        fetchKpis(unit, distClause, grupCat, locale, periodDays, cq).catch((e) => {
+          degraded = true;
           console.error("[komuta kpis]", e);
           return [] as KomutaKpiCard[];
         }),
         // Alt paneller: ürün grubu EXISTS'i katlanmış distClauseGrup (invoice-scoped).
-        fetchRegions(unit, distClauseGrup, periodDays).catch((e) => {
+        fetchRegions(unit, distClauseGrup, periodDays, cq).catch((e) => {
+          degraded = true;
           console.error("[komuta regions]", e);
           return [] as KomutaRegionRow[];
         }),
-        fetchChannels(unit, distClauseGrup, periodDays).catch((e) => {
+        fetchChannels(unit, distClauseGrup, periodDays, cq).catch((e) => {
+          degraded = true;
           console.error("[komuta channels]", e);
           return [] as KomutaChannelSlice[];
         }),
         // md1: 12 aylık trend panelleri (Kanal Mix/Müşteri Tipi/Aylık Trend)
         // periyottan BAĞIMSIZ kalır — genel-trend çapaları, "dokunma" (brief).
-        fetchChannelMonthly(unit, distClauseGrup).catch((e) => {
+        fetchChannelMonthly(unit, distClauseGrup, cq).catch((e) => {
+          degraded = true;
           console.error("[komuta channelMonthly]", e);
           return [] as KomutaChannelMonthlyRow[];
         }),
-        fetchChannelByCustomerType(unit, distClauseGrup).catch((e) => {
+        fetchChannelByCustomerType(unit, distClauseGrup, cq).catch((e) => {
+          degraded = true;
           console.error("[komuta channelByType]", e);
           return [] as KomutaChannelMonthlyRow[];
         }),
-        fetchMonthlyTrend(unit, distClauseGrup).catch((e) => {
+        fetchMonthlyTrend(unit, distClauseGrup, cq).catch((e) => {
+          degraded = true;
           console.error("[komuta trend]", e);
           return [] as KomutaMonthlyBar[];
         }),
         fetchUpcomingEvent().catch(() => null),
-        fetchMatrix(scales, unit, distClauseGrup, periodDays).catch((e) => {
+        scalesP.then((scales) => fetchMatrix(scales, unit, distClauseGrup, periodDays, cq)).catch((e) => {
+          degraded = true;
           console.error("[komuta matrix]", e);
           return [] as KomutaMatrixRow[];
         }),
-        fetchHeatmap(unit, distClauseGrup, periodDays).catch((e) => {
+        fetchHeatmap(unit, distClauseGrup, periodDays, cq).catch((e) => {
+          degraded = true;
           console.error("[komuta heatmap]", e);
           return [] as KomutaHeatmapRow[];
         }),
-        fetchTopReps(unit, distClauseGrup, periodDays).catch((e) => {
+        fetchTopReps(unit, distClauseGrup, periodDays, cq).catch((e) => {
+          degraded = true;
           console.error("[komuta reps]", e);
           return [] as KomutaRep[];
         }),
-        fetchTopDists(unit, distClauseGrup, periodDays).catch((e) => {
+        fetchTopDists(unit, distClauseGrup, periodDays, cq).catch((e) => {
+          degraded = true;
           console.error("[komuta topDists]", e);
           return [] as KomutaTopDist[];
         }),
-        fetchPortfolio(scales, unit, distClauseGrup, periodDays).catch((e) => {
+        scalesP.then((scales) => fetchPortfolio(scales, unit, distClauseGrup, periodDays, cq)).catch((e) => {
+          degraded = true;
           console.error("[komuta portfolio]", e);
           return [] as KomutaPortfolioRow[];
         }),
-        fetchCustomerTypeBrand(distClauseGrup, periodDays).catch((e) => {
+        fetchCustomerTypeBrand(distClauseGrup, periodDays, cq).catch((e) => {
+          degraded = true;
           console.error("[komuta customerTypeBrand]", e);
           return { markalar: [], rows: [] } as KomutaCustomerTypeBrandSnapshot;
         }),
@@ -2648,32 +2721,19 @@ export async function getKomutaSnapshot(
       // (cache MISS) LLM çağrısı YAPILMAZ; brief boş kalır, bir sonraki gece
       // görevinde dolar. Böylece her tıklamada Claude token maliyeti oluşmaz ve
       // cockpit hızlı açılır. Cache HIT'te zaten gecenin brief'i servis edilir.
-      const brief = options.forceRefresh ? await fetchBrief(partial, { periodDays, allowedDistKods: options.allowedDistKods, allowedCities: options.allowedCities }) : "";
-      let snap: KomutaSnapshot = { ...partial, brief };
-      // Reel TL: geçmiş değerleri TÜFE ile bugünün parasına çevir.
-      if (options.reelTL) {
-        const inflation = await loadInflation();
-        snap = await applyReelTL(snap, inflation);
-      }
-      return snap;
+      const wantBrief = options.brief ?? options.forceRefresh ?? false;
+      const brief = wantBrief && !degraded ? await fetchBrief(partial, { periodDays, allowedDistKods: options.allowedDistKods, allowedCities: options.allowedCities }) : "";
+      return { ...partial, brief };
     },
-    { forceRefresh: options.forceRefresh },
+    {
+      forceRefresh: options.forceRefresh,
+      ttlMsFor: () => (degraded ? DEGRADED_TTL_MS : null),
+    },
   );
-  // Eğer cache'ten dönen snapshot temel olarak boşsa (tüm SQL'ler initial
-  // attempt'te başarısız olmuş ve yanlışlıkla cache'lenmiş), bir kez daha
-  // dene — bu sefer bypass ile.
-  if (isEmptySnapshot(cached.value) && !options.forceRefresh) {
-    console.warn("[komuta] cached snapshot is empty, retrying with refresh");
-    return getKomutaSnapshot({
-      forceRefresh: true,
-      reelTL: options.reelTL,
-      unit: options.unit,
-      allowedDistKods: options.allowedDistKods,
-      distId: options.distId,
-      locale: options.locale,
-      periodDays: options.periodDays,
-    });
-  }
+  // The old "empty cached snapshot → forceRefresh retry" path is gone: it ran
+  // on the user request path (LLM brief + full fan-out) and dropped filters.
+  // Failed fetchers now mark the snapshot degraded → short TTL → natural retry;
+  // a genuinely empty filter result (e.g. region without sales) stays cached.
   // NOT: Eski "brief boşsa forceRefresh ile retry et" bloğu KALDIRILDI. Brief
   // artık yalnızca gece görevi/admin yenilemesinde üretiliyor; kullanıcı
   // yüklemesinde boş brief'i yeniden üretmeye çalışmak (LLM çağrısı) tam da
@@ -2690,4 +2750,30 @@ function formatCompact(n: number): string {
   if (Math.abs(n) >= 1_000_000) return (n / 1_000_000).toFixed(1) + "M";
   if (Math.abs(n) >= 1_000) return (n / 1_000).toFixed(1) + "K";
   return Math.round(n).toString();
+}
+
+/**
+ * Cockpit fact küpünü baştan kurar (gece warm'ı + "Veriyi yenile"). Filtre
+ * eşlemeleri canlı facet listesinden ve bölge→şehir haritasından türetilir —
+ * böylece dropdown'daki her değer küpte karşılık bulur.
+ */
+export async function refreshKomutaCube(): Promise<CubeSyncResult> {
+  const [regionCityMap, facets] = await Promise.all([getRegionCityMap(), getKomutaFacets()]);
+  const result = await syncKomutaCube(
+    {
+      regionCityMap,
+      kanalCodes: facets.kanallar.map((k) => k.kod),
+      urunGrupCodes: facets.urunGruplari.map((u) => u.kod),
+    },
+    // Widest cockpit scan: MAX_PERIOD_DAYS + 770 (outerScanDays) + buffer.
+    {
+      lookbackDays: MAX_PERIOD_DAYS + 770 + 5,
+      // Smaller chunks bound the sync's transient memory on large tenants.
+      chunkDays: Number.parseInt(process.env.KOMUTA_CUBE_CHUNK_DAYS ?? "", 10) || undefined,
+    },
+  );
+  // Load into memory now so the first user request after a rebuild does not
+  // pay the SQLite → typed-array load (~0.6 s on Weitnauer).
+  getUsableCube();
+  return result;
 }

@@ -23,6 +23,10 @@ export const PERNOD_CONFIG: TenantConfig = {
   // Mevcut DB dosyası — değişmez. Yeni tenant'lar ayrı dosyaya yazar.
   sqliteFileName: "local.sqlite",
 
+  // Cockpit küpü Pernod ölçeğinde (2.6 M fatura / 14.8 M satır) prod'da
+  // doğrulanana kadar kapalı; KOMUTA_CUBE=1 ile açılabilir.
+  cockpitCube: { enabled: false, productFilter: false },
+
   volume: {
     key: "9le",
     short: "9L",

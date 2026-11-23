@@ -4,6 +4,7 @@ import { useRouter, usePathname, useSearchParams } from "next/navigation";
 import { useTransition } from "react";
 import { VISIT_ORDER_TIER_COLORS, VISIT_ORDER_TIER_LABELS, VISIT_ORDER_TIER_LABELS_EN, VISIT_ORDER_TIER_ORDER } from "./types";
 import { t, type Locale } from "@/lib/i18n";
+import { PendingBar } from "@/components/ui/pending-bar";
 
 const RISK_WINDOW_OPTIONS = [30, 60, 90] as const;
 type RiskWindowDays = (typeof RISK_WINDOW_OPTIONS)[number];
@@ -62,6 +63,7 @@ export function RiskConfigBar({ priority, tiersInScope, windowDays, tierCounts, 
 
   return (
     <div className="risk-config-bar">
+      <PendingBar active={isPending} />
       <div className="rcb-title">{t(locale, "risk.vo.config.title", "Risk Konfigürasyonu")}</div>
 
       <div className="rcb-field">

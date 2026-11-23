@@ -122,30 +122,19 @@ export default async function V3TicariYatirimPage({ searchParams }: Props) {
   // md14: "Tümü" seçeneği param'ı hiç yazmaz/boş bırakır → filtre yok.
   const urunEkGrup = (sp.urunEkGrup ?? "").trim() || null;
 
-  let snap: IskontoSnapshot | null = null;
-  let err: string | null = null;
-  try {
-    snap = await getWietnauerIskonto<IskontoSnapshot>({ distId, dateFrom, dateTo, donem, urunEkGrup });
-  } catch (e) {
-    err = (e as Error).message;
-  }
-
-  // Distribütör dropdown'u ve kategori (ürün ek grup) facet'i ayrı, hataya
-  // toleranslı — bu çağrılar başarısız olsa bile (ör. yetki listesi
-  // alınamazsa) ana snapshot etkilenmesin.
-  let distributors: AllowedDistributor[] = [];
-  try {
-    distributors = await getAllowedDistributors();
-  } catch {
-    distributors = [];
-  }
-
-  let urunEkGruplar: IskontoUrunEkGrupFacet[] = [];
-  try {
-    urunEkGruplar = await getIskontoUrunEkGrupFacets();
-  } catch {
-    urunEkGruplar = [];
-  }
+  // Snapshot, distributor list and category facets are independent — fetch in
+  // parallel. Dropdown/facet calls stay fault-tolerant so a failure there never
+  // affects the main snapshot.
+  const [snapRes, distributors, urunEkGruplar] = await Promise.all([
+    getWietnauerIskonto<IskontoSnapshot>({ distId, dateFrom, dateTo, donem, urunEkGrup }).then(
+      (v) => ({ snap: v as IskontoSnapshot | null, err: null as string | null }),
+      (e: unknown) => ({ snap: null as IskontoSnapshot | null, err: (e as Error).message as string | null }),
+    ),
+    getAllowedDistributors().catch((): AllowedDistributor[] => []),
+    getIskontoUrunEkGrupFacets().catch((): IskontoUrunEkGrupFacet[] => []),
+  ]);
+  const snap = snapRes.snap;
+  const err = snapRes.err;
 
   const rangeLabel = dateFrom && dateTo ? `${dateFrom} → ${dateTo}` : null;
 

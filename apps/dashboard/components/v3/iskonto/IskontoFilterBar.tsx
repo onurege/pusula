@@ -4,6 +4,7 @@ import { useRouter, usePathname, useSearchParams } from "next/navigation";
 import { useState, useTransition } from "react";
 import type { AllowedDistributor, IskontoUrunEkGrupFacet } from "@/lib/api";
 import { t, type Locale } from "@/lib/i18n";
+import { PendingBar } from "@/components/ui/pending-bar";
 
 type Props = {
   distributors: AllowedDistributor[];
@@ -103,6 +104,7 @@ export function IskontoFilterBar({
 
   return (
     <div className="iskonto-filterbar">
+      <PendingBar active={isPending} />
       <div className="iskonto-filter-field">
         <label htmlFor="iskonto-dist-select" className="lbl">
           {t(locale, "col.distributor", "Distribütör")}

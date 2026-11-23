@@ -43,6 +43,7 @@ vi.mock("mssql", () => {
 vi.mock("../tenant/audit-log.js", () => ({ recordConfigAudit: vi.fn().mockResolvedValue(undefined) }));
 
 import { getPool, closePool } from "../db.js";
+import { runInWarmLane, runWithDbId } from "../request-context.js";
 import { clearTenantCache } from "../tenant/index.js";
 import { saveTenantDefinition, type TenantDefinition } from "../tenant/tenant-definition-store.js";
 import { saveDbConnectionOverride, getDbConnectionMeta } from "../tenant/db-connection-config.js";
@@ -242,5 +243,48 @@ describe("getPool() — store override YOKSA .env prefix fallback (pernod/wietna
       server: "store-server",
       password: "store-password",
     });
+  });
+});
+
+describe("getPool() — havuz şeritleri (kullanıcı / warm)", () => {
+  async function envTenant(): Promise<void> {
+    await activateFixtureTenant();
+    process.env[`${FIXTURE_PREFIX}SERVER`] = "s";
+    process.env[`${FIXTURE_PREFIX}DATABASE`] = "D";
+    process.env[`${FIXTURE_PREFIX}USER`] = "u";
+    process.env[`${FIXTURE_PREFIX}PASSWORD`] = "p";
+  }
+
+  afterEach(() => {
+    delete process.env.MSSQL_POOL_MAX;
+    delete process.env.MSSQL_WARM_POOL_MAX;
+  });
+
+  it("varsayılan genişlikler: kullanıcı 12, warm 4 — ayrı havuzlar", async () => {
+    await envTenant();
+    const user = await getPool();
+    const warm = await runInWarmLane(() => getPool());
+    expect(warm).not.toBe(user);
+    expect(poolInstances.map((p) => (p.config.pool as { max: number }).max)).toEqual([12, 4]);
+    // Aynı şerit tekrar istenince yeni havuz açılmaz.
+    expect(await getPool()).toBe(user);
+    expect(await runInWarmLane(() => getPool())).toBe(warm);
+    expect(poolInstances).toHaveLength(2);
+  });
+
+  it("env ile ayarlanır; geçersiz değer varsayılana düşer", async () => {
+    await envTenant();
+    process.env.MSSQL_POOL_MAX = "6";
+    process.env.MSSQL_WARM_POOL_MAX = "abc";
+    await getPool();
+    await runInWarmLane(() => getPool());
+    expect(poolInstances.map((p) => (p.config.pool as { max: number }).max)).toEqual([6, 4]);
+  });
+
+  it("runWithDbId warm şeridini korur", async () => {
+    await envTenant();
+    const warm = await runInWarmLane(() => getPool());
+    const nested = await runInWarmLane(() => runWithDbId(undefined, () => getPool()));
+    expect(nested).toBe(warm);
   });
 });

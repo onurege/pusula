@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { LinkPendingBar } from "@/components/ui/pending-bar";
 import { usePathname, useSearchParams } from "next/navigation";
 import { cn } from "@/components/ui/cn";
 import { useTenant } from "@/components/tenant-provider";
@@ -91,6 +92,7 @@ export function UnitToggle({ locale = "tr" }: { locale?: Locale } = {}) {
             )}
           >
             {opt.label}
+            <LinkPendingBar />
           </Link>
         );
       })}

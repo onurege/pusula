@@ -82,8 +82,12 @@ import {
   listSelectableDatabases,
   resolveTenantScope,
   listAllowedDistributors,
-  listTopActiveDistIds,
-  listMerkezScopes,
+  listMerkezScopesRanked,
+  planKomutaWarm,
+  V3_DONEM_PRESETLER,
+  runInWarmLane,
+  refreshKomutaCube,
+  cubeEnabled,
   AUTH_COOKIE_NAME,
   scopeSingleDistId,
   type TenantScope,
@@ -1426,13 +1430,13 @@ app.post("/api/refresh-all", async (c) => {
   try {
     // Manuel yenileme HIZLI olmalı (server-action → fetch timeout'una düşmesin,
     // "unexpected response"). İki daraltma:
-    //  1) dist-scope ısıtma ATLANIR (gece 03:00 / boot işi).
+    //  1) ek periyotlar ve V3 dönem preset'leri ATLANIR (gece 03:00 / boot işi).
     //  2) TÜM merkez scope'lar (16 kullanıcı) yerine YALNIZ tıklayan admin'in
     //     kendi Panorama scope'u ısıtılır — göreceği tam o scope; brief dahil.
     // Gece/boot job'ı listMerkezScopes ile hepsini kapsamaya devam eder.
     const scope = resolveTenantScope(session, null);
     await refreshAllSnapshots("manual", {
-      warmDistScopes: false,
+      extras: false,
       merkezScopes: [scope.distKods],
     });
     return c.json({ ok: true });
@@ -2017,9 +2021,11 @@ type V3SnapshotOpts = {
  * null (fetcher'ın varsayılan son-30g penceresi).
  */
 function anchorToday(): string {
+  // `||` not `??`: an empty DEMO_DATE ("DEMO_DATE=") must fall through to
+  // today, otherwise every donem preset silently degrades to the 30g window.
   return (
-    nowAnchorDate() ??
-    process.env.DEMO_DATE?.trim() ??
+    nowAnchorDate() ||
+    process.env.DEMO_DATE?.trim() ||
     new Date().toISOString().slice(0, 10)
   );
 }
@@ -2347,25 +2353,45 @@ async function warmStep(
 
 /** Öngörü warm'ı timeout'u — sessiz-müşteri hacim sorgusu (180g fatura detayı) ölçüme göre. */
 const FORESIGHT_WARM_TIMEOUT_MS = 180_000;
+const V3_PRESET_WARM_TIMEOUT_MS = 300_000;
+const CUBE_WARM_TIMEOUT_MS = 900_000;
 
 async function refreshAllSnapshots(
   reason: string,
   opts: {
-    warmDistScopes?: boolean;
     // Manuel yenilemede yalnız tıklayan admin'in KENDİ merkez scope'unu ısıtırız
     // (hızlı + göreceği tam o scope). Verilmezse (gece/boot) TÜM merkez scope'lar
-    // listMerkezScopes ile çözülür. Her eleman bir Panorama dist kümesi (null=all).
+    // kullanıcı sayısına göre sıralı (listMerkezScopesRanked) çözülür.
     merkezScopes?: Array<number[] | null>;
+    // false → yalnız varsayılan görünümler (manuel yenileme HTTP isteği içinde
+    // biter); ek periyotlar ve V3 dönem preset'leri atlanır.
+    extras?: boolean;
   } = {},
 ) {
+  // Warm runs on its own MSSQL pool (MSSQL_WARM_POOL_MAX) so a long night/boot
+  // warm never queues interactive cache misses behind it.
+  return runInWarmLane(() => refreshAllSnapshotsInLane(reason, opts));
+}
+
+async function refreshAllSnapshotsInLane(
+  reason: string,
+  opts: { merkezScopes?: Array<number[] | null>; extras?: boolean },
+) {
   const tag = `[refresh:${reason}]`;
+  const t0 = Date.now();
   console.log(`${tag} başlıyor (${new Date().toISOString()})`);
   const tenant = getTenantConfig();
+  const extras = opts.extras !== false;
   const merkezOpts: V3SnapshotOpts = {
     forceRefresh: true,
     strategicBrands: tenant.strategicBrands ?? [],
     allowedDistKods: null, // merkez → tam görünürlük
     distId: null,
+  };
+  let steps = 0;
+  const step = (name: string, fn: () => Promise<unknown>, timeoutMs?: number) => {
+    steps++;
+    return warmStep(tag, name, fn, timeoutMs);
   };
   try {
     // 0) "now" anchor'ını çöz (NOW_MODE=max-invoice) — snapshot'lar doğru
@@ -2374,19 +2400,18 @@ async function refreshAllSnapshots(
       console.error(`${tag} now-anchor fail:`, (err as Error).message);
     });
 
-    // Merkez kullanıcıların GERÇEK dist küme(leri). resolveTenantScope merkez
-    // için bile distKods'u Panorama kümesi olarak döndürür (null=filtresiz
-    // DEĞİL); cockpit/V3 bu AÇIK listeyle çağırıyor → cache anahtarı "d1_4..._31".
-    // Warm eskiden allowedDistKods geçmiyordu → "all" anahtarını ısıtıyordu ve
-    // cockpit'in okuduğu anahtara HİÇ dokunmuyordu (AI brief boş, ilk açılış
-    // cache-miss). Artık warm cockpit ile AYNI anahtar(lar)ı ısıtır. Kümeler
-    // alınamazsa null=merkez-filtresiz'e düşülür (eski davranış — bozulmaz).
+    // Merkez kullanıcıların GERÇEK dist küme(leri) — cockpit bu AÇIK listeyle
+    // çağırıyor (cache anahtarı "d1_4..._31"), warm aynı anahtarı ısıtmalı.
+    // Kullanıcı sayısına göre sıralı: bütçeli ek ısıtma en çok kullanılan
+    // kümelere gider. Alınamazsa null=merkez-filtresiz (eski davranış).
     const merkezScopes =
       opts.merkezScopes ??
-      (await listMerkezScopes().catch((err) => {
-        console.error(`${tag} listMerkezScopes fail:`, (err as Error).message);
-        return [] as number[][];
-      }));
+      (await listMerkezScopesRanked()
+        .then((r) => r.map((s) => s.distKods))
+        .catch((err) => {
+          console.error(`${tag} listMerkezScopes fail:`, (err as Error).message);
+          return [] as number[][];
+        }));
     const warmScopes: Array<number[] | null> =
       merkezScopes.length > 0 ? merkezScopes : [null];
     console.log(
@@ -2395,43 +2420,14 @@ async function refreshAllSnapshots(
         .join(", ")})`,
     );
 
-    // 1) Harita müşteri aynası — "Verileri yenile" ile aynı sync. KOMUTA/V3
-    //    WARM'INDAN ÖNCE çalışmalı: syncMapData sonunda cachedClear("komuta"/
-    //    "foresight"/"customer-detail") çağırıyor. Eskiden map sync komuta
-    //    warm'ından SONRA geliyordu → taze komuta brief'ini siliyordu, sonraki
-    //    cockpit yüklemesi boş brief üretiyordu ("yenileyince brief kayboluyor").
-    //    Önce temizle, SONRA ısıt → brief kalıcı. Ayrıca invalidateKomuta:false:
-    //    komuta'yı map sync değil, hemen aşağıdaki forceRefresh warm tazeler; map
-    //    sync ayrıca komuta'yı silmemeli (manuel yenilemede diğer merkez scope'ların
-    //    brief'ini uçurur — manuel yalnız caller scope'unu ısıtır).
-    await warmStep(tag, "map sync", () =>
-      syncMapData(REPO_ROOT, { invalidateKomuta: false }),
-    );
+    // 1) Harita müşteri aynası — KOMUTA/V3 WARM'INDAN ÖNCE (syncMapData
+    //    foresight/customer-detail cache'ini temizler; invalidateKomuta:false).
+    await step("map sync", () => syncMapData(REPO_ROOT, { invalidateKomuta: false }));
 
-    // 2) Komuta (TL + 9L) — her merkez scope için (cockpit anahtarıyla eşleşir)
-    for (const scope of warmScopes) {
-      const label = scope ? `d${scope.length}` : "all";
-      for (const unit of ["tl", "9le"] as const) {
-        await warmStep(tag, `komuta ${unit} [${label}]`, () =>
-          getKomutaSnapshot({ forceRefresh: true, unit, allowedDistKods: scope }),
-        );
-      }
-      // Cockpit varsayılan periyodu p12 (365g) — yukarıdaki pd30 ısıtması onu
-      // ve AI brief'ini kapsamıyordu. TL her zaman; hacim birimi yalnız
-      // toggle'da görünüyorsa (aksi halde kimse istemez → ucuz kal).
-      const p12Days = periyotToPeriodDays("p12");
-      const p12Units = tenant.volume.showInToggle ? (["tl", "9le"] as const) : (["tl"] as const);
-      for (const unit of p12Units) {
-        await warmStep(tag, `komuta ${unit} p12 [${label}]`, () =>
-          getKomutaSnapshot({ forceRefresh: true, unit, allowedDistKods: scope, periodDays: p12Days }),
-        );
-      }
-    }
-
-    // 3) V3 snapshot'ları — aynı merkez scope(lar) ile. Bunlar daha önce gece
-    //    job'ında tazelenMİYORdu; "son güncelleme" bu yüzden ilk hesap tarihinde
-    //    donuyordu. Ayrıca yanlış (all) anahtarda ısınıyordu → merkez ilk açılış
-    //    cache-miss. Artık cockpit anahtarıyla eşleşir.
+    // 2) V3 snapshot'ları — 8 snapshot'ın cache anahtarı scope'tan BAĞIMSIZ
+    //    (tam bundle tek anahtarda; scope okuma anında JS'te uygulanır). Anahtar
+    //    başına BİR zorunlu koşu tüm merkez scope'larını ve dist'leri kapsar.
+    //    (Eskiden scope × dist başına tekrar ediliyordu: Pernod'da 856 koşu.)
     const v3: Array<[string, (o: V3SnapshotOpts) => Promise<unknown>]> = [
       ["yonetim", getWietnauerYonetimSnapshot],
       ["marka", getWietnauerMarkaSnapshot],
@@ -2442,54 +2438,91 @@ async function refreshAllSnapshots(
       ["satis", getWietnauerSatisSnapshot],
       ["stok", getWietnauerStokSnapshot],
     ];
-    for (const scope of warmScopes) {
-      const label = scope ? `d${scope.length}` : "all";
-      for (const [name, fn] of v3) {
-        await warmStep(tag, `v3 ${name} [${label}]`, () =>
-          fn({ ...merkezOpts, allowedDistKods: scope }),
-        );
-      }
+    for (const [name, fn] of v3) {
+      await step(`v3 ${name}`, () => fn(merkezOpts));
     }
 
-    // 3b) Cockpit öngörü — scope'suz veri seti TEK cache anahtarında; merkez
-    //     scope sayısından bağımsız bir kez ısıtılır. Stok (3) sonrası: stok
-    //     cache'i taze okunur. Sessiz-müşteri hacim sorgusu ağır → geniş timeout.
-    await warmStep(tag, "cockpit foresight [all]", () => getCockpitForesight({ forceRefresh: true }), FORESIGHT_WARM_TIMEOUT_MS);
-
-    // 4) Dist scope ısıtma — merkez drilldown ve tek-dist kullanıcıların cache
-    //    anahtarı { distId: X }'tir; merkez (null) ısıtma bunları kapsamaz.
-    //    En aktif dist'leri hacme göre seçip (hepsini değil) komuta + tüm V3
-    //    snapshot'larını o scope'ta ısıtırız. WARM_DIST_SCOPES=0 ile kapatılır;
-    //    WARM_DIST_LIMIT ile dist sayısı ayarlanır (03:00 job süresi / MSSQL yükü).
-    // Dist scope ısıtma yalnız gece/boot'ta (ağır — ~20 dist × komuta+V3).
-    // Manuel "Veriyi Yenile" (HTTP isteği) bunu ATLAR; yoksa istek dakikalarca
-    // sürüp server-action timeout'una düşer ("unexpected response"). Manuel
-    // yenileme merkez + V3 + harita ile hızlı tamamlanır; dist'ler gece ısınır.
-    if (opts.warmDistScopes !== false && process.env.WARM_DIST_SCOPES !== "0") {
-      const distLimit = parseInt(process.env.WARM_DIST_LIMIT ?? "25", 10);
-      const distIds = await listTopActiveDistIds(distLimit).catch((err) => {
-        console.error(`${tag} dist listesi fail:`, (err as Error).message);
-        return [] as number[];
-      });
-      console.log(`${tag} dist scope ısıtma: ${distIds.length} dist (limit ${distLimit})`);
-      for (const distId of distIds) {
-        const distOpts: V3SnapshotOpts = {
-          forceRefresh: true,
-          strategicBrands: tenant.strategicBrands ?? [],
-          allowedDistKods: null,
-          distId,
-        };
-        // Komuta yalnız TL (9LE merkez'de ısıtıldı; dist başına maliyeti sınırla).
-        await warmStep(tag, `komuta d${distId}`, () =>
-          getKomutaSnapshot({ forceRefresh: true, unit: "tl", distId }),
+    // 3a) Cockpit fact küpü — MSSQL'den tek sorgu ailesiyle yerel SQLite'a.
+    //     Hazırsa Cockpit'in tüm periyot/filtre/birim kombinasyonları küpten
+    //     (MSSQL'siz) hesaplanır; ek periyot ısıtmasına gerek kalmaz.
+    let cubeReady = false;
+    if (cubeEnabled()) {
+      await step("komuta cube", async () => {
+        const r = await refreshKomutaCube();
+        cubeReady = true;
+        console.log(
+          `${tag} komuta cube: ${r.invoices} fatura → ${Object.entries(r.rows).map(([t, n]) => `${t}=${n}`).join(" ")}, ürün filtresi ${r.productFilter ? "açık" : "kapalı"}, ${r.fileBytes != null ? Math.round(r.fileBytes / 1048576) : "?"} MB`,
         );
+      }, CUBE_WARM_TIMEOUT_MS);
+    }
+
+    // 3b) Cockpit varsayılan görünümü — her merkez scope × birim(ler), brief'li.
+    //     Küp yoksa (extras) bütçe ve scope limiti içinde diğer periyotlar.
+    const units = tenant.volume.showInToggle ? (["tl", "9le"] as const) : (["tl"] as const);
+    const scopeLimit = cubeReady ? 0 : parseInt(process.env.WARM_ALL_PERIODS_SCOPES ?? "10", 10);
+    const extraBudgetMs = parseInt(process.env.WARM_EXTRA_BUDGET_MIN ?? "90", 10) * 60_000;
+    const plan = planKomutaWarm(warmScopes, {
+      units,
+      allPeriodsScopeLimit: extras ? scopeLimit : 0,
+    });
+    let extraStartedAt = 0;
+    let extraSkipped = 0;
+    for (const t of plan) {
+      if (t.tier === "extra") {
+        if (extraStartedAt === 0) extraStartedAt = Date.now();
+        if (Date.now() - extraStartedAt > extraBudgetMs) {
+          extraSkipped++;
+          continue;
+        }
+      }
+      const label = t.scope ? `d${t.scope.length}` : "all";
+      await step(`komuta ${t.unit} ${t.periyot} [${label}]`, () =>
+        getKomutaSnapshot({
+          forceRefresh: true,
+          unit: t.unit,
+          allowedDistKods: t.scope,
+          periodDays: t.periodDays,
+          brief: t.brief,
+        }),
+      );
+    }
+    if (extraSkipped > 0) {
+      console.log(`${tag} ek periyot bütçesi doldu — ${extraSkipped} adım atlandı`);
+    }
+
+    await step(
+      "cockpit foresight [all]",
+      () => getCockpitForesight({ forceRefresh: true }),
+      FORESIGHT_WARM_TIMEOUT_MS,
+    );
+
+    // 4) V3 dönem preset'leri (mtd/ytd/q1–q3) — yalnız penceresi cache
+    //    anahtarına giren snapshot'lar (aktivasyon/stok sabit 90g → hariç).
+    if (extras) {
+      const donemAware = new Set(["yonetim", "marka", "iskonto", "segment", "saha", "satis"]);
+      for (const donem of V3_DONEM_PRESETLER) {
+        const r = resolveDonem(donem);
+        if (!r) continue;
         for (const [name, fn] of v3) {
-          await warmStep(tag, `v3 ${name} d${distId}`, () => fn(distOpts));
+          if (!donemAware.has(name)) continue;
+          // Wide windows (ytd) are much heavier than the 30g default — V3 marka
+          // ytd measured ~123 s cold on Weitnauer — so allow a longer timeout.
+          await step(
+            `v3 ${name} ${donem}`,
+            () => fn({ ...merkezOpts, dateFrom: r.from, dateTo: r.to }),
+            V3_PRESET_WARM_TIMEOUT_MS,
+          );
         }
       }
     }
 
-    console.log(`${tag} başarılı (${new Date().toISOString()})`);
+    // Dist-scope ısıtma KALDIRILDI: dashboard /api/komuta'ya distId göndermiyor,
+    // dist rolü login'de reddediliyor (yalnız merkez) ve V3 anahtarları zaten
+    // scope'tan bağımsız — o adımların hiçbir okuyucusu yoktu.
+
+    console.log(
+      `${tag} başarılı (${new Date().toISOString()}) — ${steps} adım, ${Math.round((Date.now() - t0) / 1000)} sn`,
+    );
   } catch (err) {
     console.error(`${tag} beklenmeyen hata:`, err);
   }

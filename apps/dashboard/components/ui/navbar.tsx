@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { LinkPendingBar } from "@/components/ui/pending-bar";
 import { usePathname } from "next/navigation";
 import {
   Compass,
@@ -153,6 +154,7 @@ export function Navbar() {
                 >
                   <Icon size={15} strokeWidth={2} />
                   {navLabel(V3_NAV_CK[href] ?? "", label)}
+                  <LinkPendingBar />
                 </Link>
               );
             })}
@@ -172,6 +174,7 @@ export function Navbar() {
               )}
             >
               <Settings size={16} strokeWidth={2} />
+              <LinkPendingBar />
             </Link>
           )}
           {/* "Veriyi Yenile" kaldırıldı — ağır yenileme yalnızca admin panelinde

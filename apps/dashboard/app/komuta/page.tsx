@@ -74,26 +74,28 @@ export default async function KomutaPage({ searchParams }: Props) {
   const periyot = sp.periyot?.trim() || "p12";
   const periodMonths = periyotToMonths(periyot);
   // md2 — filtre dropdown seçenekleri (hataya toleranslı; alınamazsa boş bar).
-  let facets: KomutaFacets = { bolgeler: [], kanallar: [], urunGruplari: [] };
-  try {
-    facets = await getKomutaFacets();
-  } catch {
-    facets = { bolgeler: [], kanallar: [], urunGruplari: [] };
-  }
+  // Facets and snapshot are independent — fetch them in parallel (they used to
+  // be awaited one after the other on every navigation).
+  const emptyFacets: KomutaFacets = { bolgeler: [], kanallar: [], urunGruplari: [] };
+  const facetsP = getKomutaFacets().catch(() => emptyFacets);
   let snap: KomutaSnapshot;
+  let facets: KomutaFacets;
   try {
-    snap = await getKomutaSnapshot({
-      refresh: forceRefresh,
-      reelTL,
-      unit,
-      bolge,
-      kanal,
-      urunGrup,
-      // md1 — KPI şeridi artık sabit "son 30 gün" değil, seçili periyoda
-      // (backend periodDays) bağlı. Önceden yalnızca Kanal Mix trendine
-      // gidiyordu; snapshot'a da iletilmezse KPI'lar hep 30g'de donuk kalırdı.
-      periyot,
-    });
+    [snap, facets] = await Promise.all([
+      getKomutaSnapshot({
+        refresh: forceRefresh,
+        reelTL,
+        unit,
+        bolge,
+        kanal,
+        urunGrup,
+        // md1 — KPI şeridi artık sabit "son 30 gün" değil, seçili periyoda
+        // (backend periodDays) bağlı. Önceden yalnızca Kanal Mix trendine
+        // gidiyordu; snapshot'a da iletilmezse KPI'lar hep 30g'de donuk kalırdı.
+        periyot,
+      }),
+      facetsP,
+    ]);
   } catch (e) {
     // Oturum düşmüşse API 401/403 döner → 404 değil, login'e yönlendir.
     // (redirect() NEXT_REDIRECT fırlatır; catch dışına propagate eder.)

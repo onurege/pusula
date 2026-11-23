@@ -4,6 +4,7 @@ import { useRouter, usePathname, useSearchParams } from "next/navigation";
 import { useTransition } from "react";
 import type { AllowedDistributor } from "@/lib/api";
 import { t, type Locale } from "@/lib/i18n";
+import { PendingBar } from "@/components/ui/pending-bar";
 
 type Props = {
   distributors: AllowedDistributor[];
@@ -45,6 +46,7 @@ export function AktivasyonDistSelect({ distributors, selectedDistId, locale = "t
 
   return (
     <div className="aktivasyon-dist-select">
+      <PendingBar active={isPending} />
       <label htmlFor="aktivasyon-dist-select" className="lbl">
         {t(locale, "col.distributor", "Distribütör")}
       </label>

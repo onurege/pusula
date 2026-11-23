@@ -2,6 +2,7 @@
 
 import { useRouter, usePathname, useSearchParams } from "next/navigation";
 import { useState, useTransition } from "react";
+import { PendingBar } from "@/components/ui/pending-bar";
 
 type Props = {
   /** URL'den okunan geçerli seçim (`?from&to`) — yoksa null. */
@@ -58,6 +59,7 @@ export function StokDateRange({ from, to, appliedDays }: Props) {
 
   return (
     <div className="stok-date-range">
+      <PendingBar active={isPending} />
       <label htmlFor="stok-date-from" className="lbl">
         Talep Penceresi
       </label>
