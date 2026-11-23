@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { FreshnessTag } from "@/components/FreshnessTag";
 import { ErrorView, LoadingView } from "@/components/StateViews";
 import { api, type KpiCard, type ManagerKomuta } from "@/lib/api";
 import { formatAmount, formatCompact } from "@/lib/format";
@@ -7,6 +8,7 @@ import { colors, font, radius, space } from "@/lib/theme";
 import { useApi } from "@/lib/use-api";
 
 type Unit = "tl" | "9le";
+type Panel = "bolge" | "trend";
 
 export default function KomutaScreen() {
   const [unit, setUnit] = useState<Unit>("tl");
@@ -32,7 +34,7 @@ function UnitToggle({ unit, onChange }: { unit: Unit; onChange: (u: Unit) => voi
     { key: "9le", label: "Hacim (9LE)" },
   ];
   return (
-    <View style={styles.toggle} accessibilityRole="tablist">
+    <View style={[styles.toggle, styles.unitToggle]} accessibilityRole="tablist">
       {items.map((it) => {
         const active = it.key === unit;
         return (
@@ -52,46 +54,97 @@ function UnitToggle({ unit, onChange }: { unit: Unit; onChange: (u: Unit) => voi
 }
 
 function Content({ data }: { data: ManagerKomuta }) {
+  const hasBolge = data.bolgeler.length > 0;
+  const hasTrend = data.trend.length > 0;
+  // İki listeyi üst üste yığmak yerine tek odak: segment seçicisiyle biri gösterilir.
+  const [panel, setPanel] = useState<Panel>(hasBolge ? "bolge" : "trend");
   const maxCiro = data.trend.reduce((m, t) => Math.max(m, t.ciro), 0) || 1;
+  // Yalnız bir veri varsa seçici gereksiz — doğrudan o paneli göster.
+  const active: Panel = !hasBolge ? "trend" : !hasTrend ? "bolge" : panel;
+
   return (
-    <ScrollView contentContainerStyle={styles.content}>
-      <View style={styles.kpiGrid}>
-        {data.kpis.map((k) => (
-          <KpiTile key={k.id} kpi={k} />
-        ))}
+    <View style={styles.body}>
+      {/* Sabit çapa: KPI özeti + tazelik + odak seçici hep görünür. */}
+      <View style={styles.anchor}>
+        <View style={styles.kpiGrid}>
+          {data.kpis.map((k) => (
+            <KpiTile key={k.id} kpi={k} />
+          ))}
+        </View>
+        <View style={styles.metaBar}>
+          <FreshnessTag generatedAt={data.generatedAt} />
+        </View>
+        {hasBolge && hasTrend ? <PanelToggle panel={active} onChange={setPanel} /> : null}
       </View>
 
-      {data.bolgeler.length > 0 ? (
-        <Section title="Bölgeler">
-          {data.bolgeler.map((b) => (
-            <View key={b.bolge} style={styles.row} accessible accessibilityLabel={`${b.bolge}: ${formatAmount(b.ciro)}`}>
-              <View style={styles.rowLeft}>
-                <View style={[styles.dot, { backgroundColor: b.color }]} />
-                <Text style={styles.rowLabel}>{b.bolge}</Text>
+      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+        {!hasBolge && !hasTrend ? (
+          <Text style={styles.empty}>Bu kapsamda bölge/trend verisi yok.</Text>
+        ) : active === "bolge" ? (
+          <Section title="Bölgeler">
+            {data.bolgeler.map((b) => (
+              <View
+                key={b.bolge}
+                style={styles.row}
+                accessible
+                accessibilityLabel={`${b.bolge}: ${formatAmount(b.ciro)}`}
+              >
+                <View style={styles.rowLeft}>
+                  <View style={[styles.dot, { backgroundColor: b.color }]} />
+                  <Text style={styles.rowLabel}>{b.bolge}</Text>
+                </View>
+                <View style={styles.rowRight}>
+                  <Text style={styles.rowValue}>{formatCompact(b.ciro)}</Text>
+                  <Delta pct={b.deltaPct} />
+                </View>
               </View>
-              <View style={styles.rowRight}>
-                <Text style={styles.rowValue}>{formatCompact(b.ciro)}</Text>
-                <Delta pct={b.deltaPct} />
+            ))}
+          </Section>
+        ) : (
+          <Section title="Aylık ciro">
+            {data.trend.map((t) => (
+              <View
+                key={t.ay}
+                style={styles.trendRow}
+                accessible
+                accessibilityLabel={`${t.ay}: ${formatAmount(t.ciro)}`}
+              >
+                <Text style={styles.trendAy}>{t.ay}</Text>
+                <View style={styles.barTrack}>
+                  <View style={[styles.barFill, { width: `${Math.max(2, (t.ciro / maxCiro) * 100)}%` }]} />
+                </View>
+                <Text style={styles.trendValue}>{formatCompact(t.ciro)}</Text>
               </View>
-            </View>
-          ))}
-        </Section>
-      ) : null}
+            ))}
+          </Section>
+        )}
+      </ScrollView>
+    </View>
+  );
+}
 
-      {data.trend.length > 0 ? (
-        <Section title="Aylık ciro">
-          {data.trend.map((t) => (
-            <View key={t.ay} style={styles.trendRow} accessible accessibilityLabel={`${t.ay}: ${formatAmount(t.ciro)}`}>
-              <Text style={styles.trendAy}>{t.ay}</Text>
-              <View style={styles.barTrack}>
-                <View style={[styles.barFill, { width: `${Math.max(2, (t.ciro / maxCiro) * 100)}%` }]} />
-              </View>
-              <Text style={styles.trendValue}>{formatCompact(t.ciro)}</Text>
-            </View>
-          ))}
-        </Section>
-      ) : null}
-    </ScrollView>
+function PanelToggle({ panel, onChange }: { panel: Panel; onChange: (p: Panel) => void }) {
+  const items: { key: Panel; label: string }[] = [
+    { key: "bolge", label: "Bölgeler" },
+    { key: "trend", label: "Aylık trend" },
+  ];
+  return (
+    <View style={styles.toggle} accessibilityRole="tablist">
+      {items.map((it) => {
+        const active = it.key === panel;
+        return (
+          <Pressable
+            key={it.key}
+            onPress={() => onChange(it.key)}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: active }}
+            style={[styles.toggleItem, active && styles.toggleItemActive]}
+          >
+            <Text style={[styles.toggleText, active && styles.toggleTextActive]}>{it.label}</Text>
+          </Pressable>
+        );
+      })}
+    </View>
   );
 }
 
@@ -141,14 +194,15 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
+  body: { flex: 1 },
+  anchor: { paddingHorizontal: space.lg, gap: space.sm },
   toggle: {
     flexDirection: "row",
-    margin: space.lg,
-    marginBottom: space.sm,
     backgroundColor: colors.surface2,
     borderRadius: radius.md,
     padding: space.xs,
   },
+  unitToggle: { marginHorizontal: space.lg, marginTop: space.lg, marginBottom: space.sm },
   toggleItem: {
     flex: 1,
     minHeight: 40,
@@ -159,7 +213,8 @@ const styles = StyleSheet.create({
   toggleItemActive: { backgroundColor: colors.surface },
   toggleText: { fontSize: font.body, color: colors.muted, fontWeight: "600" },
   toggleTextActive: { color: colors.fg },
-  content: { paddingHorizontal: space.lg, paddingBottom: space.xl * 2, gap: space.lg },
+  metaBar: { paddingBottom: space.xs },
+  content: { paddingHorizontal: space.lg, paddingTop: space.sm, paddingBottom: space.xl * 2, gap: space.lg },
   kpiGrid: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
   kpi: {
     flexBasis: "47%",
@@ -174,6 +229,7 @@ const styles = StyleSheet.create({
   kpiLabel: { fontSize: font.caption, color: colors.muted, minHeight: 32 },
   kpiValue: { fontSize: font.heading, fontWeight: "800", color: colors.fg },
   delta: { fontSize: font.caption, fontWeight: "700" },
+  empty: { fontSize: font.body, color: colors.muted },
   section: {
     gap: space.sm,
     padding: space.lg,

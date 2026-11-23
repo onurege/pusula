@@ -1,5 +1,7 @@
 import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ExpandableRows } from "@/components/ExpandableRows";
+import { FreshnessTag } from "@/components/FreshnessTag";
 import { ErrorView, LoadingView } from "@/components/StateViews";
 import {
   api,
@@ -8,22 +10,18 @@ import {
   type ManagerForesight,
   type StockConfidence,
 } from "@/lib/api";
-import { formatAgo, formatCompact } from "@/lib/format";
-import { colors, font, MIN_TOUCH, radius, space } from "@/lib/theme";
+import { formatCompact } from "@/lib/format";
+import { colors, font, radius, space } from "@/lib/theme";
 import { useApi } from "@/lib/use-api";
 
 type Focus = "silent" | "stock";
-
-/** İlk bakışta görünen satır sayısı — çalışma belleğini aşmayan odak kümesi;
- * gerisi "Tümünü gör" ile bir dokunuş ötede (progressive disclosure). */
-const INITIAL_ROWS = 6;
 
 export default function IstisnalarScreen() {
   const { state, reload } = useApi(() => api.managerForesight(), []);
 
   if (state.status === "loading") return <LoadingView label="İstisnalar yükleniyor…" />;
   if (state.status === "error") return <ErrorView message={state.message} onRetry={reload} />;
-  return <Content data={state.data} onRefresh={reload} />;
+  return <Content data={state.data} />;
 }
 
 /** Hacim + birim ("12,3 Mn 9LE"); birim yoksa yalnız sayı. */
@@ -36,7 +34,7 @@ function pct(n: number): string {
   return `%${Math.round(n * 100)}`;
 }
 
-function Content({ data, onRefresh }: { data: ManagerForesight; onRefresh: () => void }) {
+function Content({ data }: { data: ManagerForesight }) {
   // Özet kartlar AYNI ZAMANDA seçici: dokunulan kartın listesi altta açılır.
   // İki uzun listeyi üst üste yığıp sonsuz kaydırma yaratmak yerine tek odak.
   const [focus, setFocus] = useState<Focus>("silent");
@@ -45,76 +43,84 @@ function Content({ data, onRefresh }: { data: ManagerForesight; onRefresh: () =>
 
   return (
     <View style={styles.screen}>
-      <View style={styles.heroGrid} accessibilityRole="tablist">
-        <Hero
-          selected={focus === "silent"}
-          onPress={() => setFocus("silent")}
-          label="Sessiz müşteri"
-          value={vol(data.silent.monthlyVolumeLoss, data.volumeUnit)}
-          caption="aylık kayıp"
-          sub={
-            silentShare !== null
-              ? `${data.silent.customerCount} müşteri · hacmin ${pct(silentShare)}'i`
-              : `${data.silent.customerCount} müşteri`
-          }
-          tone="bad"
-        />
-        <Hero
-          selected={focus === "stock"}
-          onPress={() => setFocus("stock")}
-          label={`Stok-tükenme · ${data.horizonDays}g`}
-          value={vol(data.stockout.lostVolume, data.volumeUnit)}
-          caption={`${data.horizonDays}g kayıp`}
-          sub={
-            data.stockout.lowConfidenceShare > 0
-              ? `${data.stockout.skuCount} SKU · ${pct(data.stockout.lowConfidenceShare)} düşük güven`
-              : `${data.stockout.skuCount} SKU`
-          }
-          tone="warn"
-        />
+      {/* Sabit çapa: seçici kartlar + tazelik hep görünür → "neredeyim" nettir. */}
+      <View style={styles.anchor}>
+        <View style={styles.heroGrid} accessibilityRole="tablist">
+          <Hero
+            selected={focus === "silent"}
+            onPress={() => setFocus("silent")}
+            label="Sessiz müşteri"
+            value={vol(data.silent.monthlyVolumeLoss, data.volumeUnit)}
+            caption="aylık kayıp"
+            sub={
+              silentShare !== null
+                ? `${data.silent.customerCount} müşteri · hacmin ${pct(silentShare)}'i`
+                : `${data.silent.customerCount} müşteri`
+            }
+            tone="bad"
+          />
+          <Hero
+            selected={focus === "stock"}
+            onPress={() => setFocus("stock")}
+            label={`Stok-tükenme · ${data.horizonDays}g`}
+            value={vol(data.stockout.lostVolume, data.volumeUnit)}
+            caption={`${data.horizonDays}g kayıp`}
+            sub={
+              data.stockout.lowConfidenceShare > 0
+                ? `${data.stockout.skuCount} SKU · ${pct(data.stockout.lowConfidenceShare)} düşük güven`
+                : `${data.stockout.skuCount} SKU`
+            }
+            tone="warn"
+          />
+        </View>
+        <View style={styles.metaBar}>
+          <FreshnessTag generatedAt={data.generatedAt} />
+        </View>
       </View>
 
-      <MetaBar generatedAt={data.generatedAt} onRefresh={onRefresh} />
-
-      {focus === "silent" ? (
-        <FocusList
-          key="silent"
-          title="Sessizleşen müşteriler"
-          note={data.silent.paretoCount > 0 ? `kaybın %80'i ${data.silent.paretoCount} müşteride` : undefined}
-          empty="Bu kapsamda sessizleşen müşteri yok."
-          rows={data.silent.topCustomers.map((c, i) => (
-            <CustomerRow key={`${c.id}-${i}`} c={c} unit={data.volumeUnit} />
-          ))}
-        />
-      ) : (
-        <FocusList
-          key="stock"
-          title="Stok-tükenme riski"
-          note={`${data.horizonDays} günlük ufuk`}
-          empty="Bu kapsamda tükenme riski taşıyan SKU yok."
-          rows={data.stockout.topSkus.map((s, i) => (
-            <SkuRow key={`${s.skuId}-${i}`} s={s} unit={data.volumeUnit} />
-          ))}
-        />
-      )}
+      <ScrollView
+        contentContainerStyle={styles.listContent}
+        style={styles.list}
+        showsVerticalScrollIndicator={false}
+      >
+        {focus === "silent" ? (
+          <Section
+            key="silent"
+            title="Sessizleşen müşteriler"
+            note={data.silent.paretoCount > 0 ? `kaybın %80'i ${data.silent.paretoCount} müşteride` : undefined}
+          >
+            <ExpandableRows
+              emptyLabel="Bu kapsamda sessizleşen müşteri yok."
+              rows={data.silent.topCustomers.map((c, i) => (
+                <CustomerRow key={`${c.id}-${i}`} c={c} unit={data.volumeUnit} />
+              ))}
+            />
+          </Section>
+        ) : (
+          <Section key="stock" title="Stok-tükenme riski" note={`${data.horizonDays} günlük ufuk`}>
+            <ExpandableRows
+              emptyLabel="Bu kapsamda tükenme riski taşıyan SKU yok."
+              rows={data.stockout.topSkus.map((s, i) => (
+                <SkuRow key={`${s.skuId}-${i}`} s={s} unit={data.volumeUnit} />
+              ))}
+            />
+          </Section>
+        )}
+      </ScrollView>
     </View>
   );
 }
 
-/** Veri çapası: "ne zamandan" + yenile. Bayat veri sessizce kalmasın. */
-function MetaBar({ generatedAt, onRefresh }: { generatedAt: string | null; onRefresh: () => void }) {
+function Section({ title, note, children }: { title: string; note?: string; children: React.ReactNode }) {
   return (
-    <View style={styles.metaBar}>
-      <Text style={styles.metaText}>Veri {formatAgo(generatedAt)}</Text>
-      <Pressable
-        onPress={onRefresh}
-        accessibilityRole="button"
-        accessibilityLabel="Veriyi yenile"
-        hitSlop={8}
-        style={styles.metaRefresh}
-      >
-        <Text style={styles.metaRefreshText}>↻ Yenile</Text>
-      </Pressable>
+    <View style={styles.section}>
+      <View style={styles.sectionHead}>
+        <Text style={styles.sectionTitle} accessibilityRole="header">
+          {title}
+        </Text>
+        {note ? <Text style={styles.sectionNote}>{note}</Text> : null}
+      </View>
+      {children}
     </View>
   );
 }
@@ -157,51 +163,6 @@ function Hero({
       </Text>
       <View style={[styles.heroCaret, selected ? { backgroundColor: accent } : null]} />
     </Pressable>
-  );
-}
-
-function FocusList({
-  title,
-  note,
-  empty,
-  rows,
-}: {
-  title: string;
-  note?: string;
-  empty: string;
-  rows: React.ReactNode[];
-}) {
-  const [showAll, setShowAll] = useState(false);
-  const visible = showAll ? rows : rows.slice(0, INITIAL_ROWS);
-  const hidden = rows.length - visible.length;
-
-  return (
-    <ScrollView
-      contentContainerStyle={styles.listContent}
-      style={styles.list}
-      showsVerticalScrollIndicator={false}
-    >
-      <View style={styles.section}>
-        <View style={styles.sectionHead}>
-          <Text style={styles.sectionTitle} accessibilityRole="header">
-            {title}
-          </Text>
-          {note ? <Text style={styles.sectionNote}>{note}</Text> : null}
-        </View>
-        {rows.length === 0 ? <Text style={styles.empty}>{empty}</Text> : visible}
-        {rows.length > INITIAL_ROWS ? (
-          <Pressable
-            onPress={() => setShowAll((v) => !v)}
-            accessibilityRole="button"
-            style={styles.moreBtn}
-          >
-            <Text style={styles.moreText}>
-              {showAll ? "Daha az göster" : `Tümünü gör · ${rows.length}`}
-            </Text>
-          </Pressable>
-        ) : null}
-      </View>
-    </ScrollView>
   );
 }
 
@@ -276,7 +237,8 @@ function ConfidenceBadge({ confidence }: { confidence: StockConfidence }) {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
-  heroGrid: { flexDirection: "row", gap: space.sm, padding: space.lg, paddingBottom: space.sm },
+  anchor: { paddingTop: space.lg },
+  heroGrid: { flexDirection: "row", gap: space.sm, paddingHorizontal: space.lg, paddingBottom: space.sm },
   hero: {
     flex: 1,
     gap: 2,
@@ -295,16 +257,7 @@ const styles = StyleSheet.create({
   heroCaption: { fontSize: font.caption, color: colors.muted },
   heroSub: { fontSize: font.caption, color: colors.muted, marginTop: 2 },
   heroCaret: { height: 3, borderRadius: 2, marginTop: space.xs, backgroundColor: "transparent" },
-  metaBar: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: space.lg,
-    paddingBottom: space.sm,
-  },
-  metaText: { fontSize: font.caption, color: colors.muted },
-  metaRefresh: { minHeight: 32, justifyContent: "center", paddingHorizontal: space.sm },
-  metaRefreshText: { fontSize: font.caption, color: colors.accent, fontWeight: "700" },
+  metaBar: { paddingHorizontal: space.lg, paddingBottom: space.sm },
   list: { flex: 1 },
   listContent: { paddingHorizontal: space.lg, paddingBottom: space.xl * 2 },
   section: {
@@ -318,15 +271,6 @@ const styles = StyleSheet.create({
   sectionHead: { flexDirection: "row", alignItems: "baseline", justifyContent: "space-between", gap: space.sm },
   sectionTitle: { fontSize: font.title, fontWeight: "700", color: colors.fg, flexShrink: 1 },
   sectionNote: { fontSize: font.caption, color: colors.muted, flexShrink: 1, textAlign: "right" },
-  empty: { fontSize: font.body, color: colors.muted },
-  moreBtn: {
-    minHeight: MIN_TOUCH,
-    alignItems: "center",
-    justifyContent: "center",
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.border,
-  },
-  moreText: { fontSize: font.body, color: colors.accent, fontWeight: "700" },
   row: {
     flexDirection: "row",
     alignItems: "center",
