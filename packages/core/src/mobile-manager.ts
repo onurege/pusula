@@ -10,6 +10,7 @@
  * `mobile.ts` ST-scope değişmezini korusun diye AYRI dosya: bu modül merkez
  * kullanıcıya bölge toplamları sunar, tek temsilciye değil.
  */
+import { getCockpitForesight } from "./cockpit-foresight.js";
 import { getKomutaSnapshot, type KomutaKpiCard } from "./komuta.js";
 import { getWietnauerSahaSnapshot } from "./wietnauer-saha.js";
 
@@ -142,5 +143,128 @@ export async function getManagerSaha(
       rutDisiPct: r.rutDisiPct,
       rank: r.rank,
     })),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// İstisnalar / Öngörü — "bugün neye bakmalı" (risk odaklı), bölge-scope'lu
+// ---------------------------------------------------------------------------
+
+/** Mobil üst listede en yüksek riskli kayıt sayısı (sessiz müşteri / risk SKU). */
+const FORESIGHT_TOP_N = 20;
+
+export type ManagerForesightCustomer = {
+  id: number;
+  unvan: string;
+  sehir: string | null;
+  bolge: string | null;
+  /** Son satıştan bu yana gün. */
+  sessizGun: number;
+  /** Sessiz dönem öncesi aylık hacim (kaybedilen). */
+  monthlyVolume: number;
+};
+
+export type ManagerForesightSku = {
+  skuId: number;
+  skuName: string;
+  brand: string | null;
+  bolge: string | null;
+  /** Projeksiyonlu kalan stok günü (yoksa null). */
+  daysLeft: number | null;
+  /** 30g ufukta tükenmeden kaybedilecek hacim. */
+  lostVolume: number;
+  confidence: "high" | "medium" | "low";
+};
+
+export type ManagerForesight = {
+  generatedAt: string;
+  volumeUnit: string;
+  horizonDays: number;
+  /** Aylık beklenen hacim tabanı — kayıpları orana çevirmek için. */
+  baselineMonthlyVolume: number;
+  silent: {
+    customerCount: number;
+    monthlyVolumeLoss: number;
+    /** Kaybın %80'ini oluşturan müşteri sayısı (odak kümesi). */
+    paretoCount: number;
+    topCustomers: ManagerForesightCustomer[];
+  };
+  stockout: {
+    skuCount: number;
+    lostVolume: number;
+    /** Düşük güvenli (stok verisi zayıf) SKU oranı — kayıp tahminine temkin payı. */
+    lowConfidenceShare: number;
+    topSkus: ManagerForesightSku[];
+  };
+};
+
+export type ManagerForesightOptions = { distId?: number | null };
+
+/**
+ * İstisnalar/öngörü özeti (mobil): sessizleşen müşteri hacim kaybı + 30g stok-
+ * tükenme kaybı, risk büyüklüğüne göre sıralı tek listeye indirgenmiş.
+ * Çekirdek `getCockpitForesight` yeniden kullanılır; dist→müşteri/SKU kırılımı
+ * mobil için bölge-etiketli düz listeye düzleştirilip global sıralanır.
+ */
+export async function getManagerForesight(
+  scope: ManagerScope,
+  options: ManagerForesightOptions = {},
+): Promise<ManagerForesight> {
+  const snap = await getCockpitForesight({
+    allowedDistKods: scope.distKods,
+    allowedCities: scope.cities,
+    distId: options.distId ?? null,
+  });
+
+  const topCustomers = snap.silent.dists
+    .flatMap((d) =>
+      d.customers.map(
+        (c): ManagerForesightCustomer => ({
+          id: c.id,
+          unvan: c.unvan,
+          sehir: c.sehir,
+          bolge: d.region,
+          sessizGun: c.sessizGun,
+          monthlyVolume: c.monthlyVolume,
+        }),
+      ),
+    )
+    .sort((a, b) => b.monthlyVolume - a.monthlyVolume)
+    .slice(0, FORESIGHT_TOP_N);
+
+  const topSkus = snap.stockout.dists
+    .flatMap((d) =>
+      d.skus.map(
+        (s): ManagerForesightSku => ({
+          skuId: s.skuId,
+          skuName: s.skuName,
+          brand: s.brand,
+          bolge: d.region,
+          daysLeft: s.daysLeft,
+          lostVolume: s.lostVolume,
+          confidence: s.confidence,
+        }),
+      ),
+    )
+    .sort((a, b) => b.lostVolume - a.lostVolume)
+    .slice(0, FORESIGHT_TOP_N);
+
+  return {
+    generatedAt: snap.generatedAt,
+    volumeUnit: snap.volumeUnit,
+    horizonDays: snap.horizonDays,
+    baselineMonthlyVolume: snap.baseline.monthlyVolume,
+    silent: {
+      customerCount: snap.silent.customerCount,
+      monthlyVolumeLoss: snap.silent.monthlyVolumeLoss,
+      paretoCount: snap.silent.paretoCount,
+      topCustomers,
+    },
+    stockout: {
+      skuCount: snap.stockout.skuCount,
+      lostVolume: snap.stockout.lostVolume,
+      lowConfidenceShare: snap.stockout.lowConfidenceShare,
+      topSkus,
+    },
   };
 }

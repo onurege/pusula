@@ -10,6 +10,7 @@ type IconName = React.ComponentProps<typeof Ionicons>["name"];
 const TABS: { name: string; title: string; icon: IconName; iconActive: IconName }[] = [
   { name: "komuta", title: "Komuta", icon: "grid-outline", iconActive: "grid" },
   { name: "saha", title: "Saha ekibi", icon: "people-outline", iconActive: "people" },
+  { name: "istisnalar", title: "İstisnalar", icon: "alert-circle-outline", iconActive: "alert-circle" },
 ];
 
 export default function YoneticiLayout() {

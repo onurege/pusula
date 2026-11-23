@@ -71,6 +71,44 @@ export type ManagerSaha = {
   reps: ManagerSahaRep[];
 };
 
+/** İstisnalar / öngörü (/api/mobile/manager/foresight). */
+export type ForesightCustomer = {
+  id: number;
+  unvan: string;
+  sehir: string | null;
+  bolge: string | null;
+  sessizGun: number;
+  monthlyVolume: number;
+};
+export type StockConfidence = "high" | "medium" | "low";
+export type ForesightSku = {
+  skuId: number;
+  skuName: string;
+  brand: string | null;
+  bolge: string | null;
+  daysLeft: number | null;
+  lostVolume: number;
+  confidence: StockConfidence;
+};
+export type ManagerForesight = {
+  generatedAt: string | null;
+  volumeUnit: string;
+  horizonDays: number;
+  baselineMonthlyVolume: number;
+  silent: {
+    customerCount: number;
+    monthlyVolumeLoss: number;
+    paretoCount: number;
+    topCustomers: ForesightCustomer[];
+  };
+  stockout: {
+    skuCount: number;
+    lostVolume: number;
+    lowConfidenceShare: number;
+    topSkus: ForesightSku[];
+  };
+};
+
 /** Öneri motoru tipleri (reorder / reorder-v2). Bilinmeyen değer ham gösterilir. */
 export type SuggestionType = "gecikmis" | "winback" | "caprazSatis" | (string & {});
 
@@ -393,6 +431,57 @@ function normalizeManagerSaha(raw: unknown): ManagerSaha {
   };
 }
 
+function normalizeManagerForesight(raw: unknown): ManagerForesight {
+  const o = (raw ?? {}) as Record<string, unknown>;
+  const silent = (o.silent ?? {}) as Record<string, unknown>;
+  const stockout = (o.stockout ?? {}) as Record<string, unknown>;
+  const conf = (v: unknown): StockConfidence =>
+    v === "high" || v === "medium" || v === "low" ? v : "low";
+  return {
+    generatedAt: strOrNull(o.generatedAt),
+    volumeUnit: strOrNull(o.volumeUnit) ?? "",
+    horizonDays: num(o.horizonDays),
+    baselineMonthlyVolume: num(o.baselineMonthlyVolume),
+    silent: {
+      customerCount: num(silent.customerCount),
+      monthlyVolumeLoss: num(silent.monthlyVolumeLoss),
+      paretoCount: num(silent.paretoCount),
+      topCustomers: Array.isArray(silent.topCustomers)
+        ? silent.topCustomers.map((c) => {
+            const r = (c ?? {}) as Record<string, unknown>;
+            return {
+              id: num(r.id),
+              unvan: strOrNull(r.unvan) ?? "(İsimsiz müşteri)",
+              sehir: strOrNull(r.sehir),
+              bolge: strOrNull(r.bolge),
+              sessizGun: num(r.sessizGun),
+              monthlyVolume: num(r.monthlyVolume),
+            };
+          })
+        : [],
+    },
+    stockout: {
+      skuCount: num(stockout.skuCount),
+      lostVolume: num(stockout.lostVolume),
+      lowConfidenceShare: num(stockout.lowConfidenceShare),
+      topSkus: Array.isArray(stockout.topSkus)
+        ? stockout.topSkus.map((s) => {
+            const r = (s ?? {}) as Record<string, unknown>;
+            return {
+              skuId: num(r.skuId),
+              skuName: strOrNull(r.skuName) ?? "—",
+              brand: strOrNull(r.brand),
+              bolge: strOrNull(r.bolge),
+              daysLeft: numOrNull(r.daysLeft),
+              lostVolume: num(r.lostVolume),
+              confidence: conf(r.confidence),
+            };
+          })
+        : [],
+    },
+  };
+}
+
 export const api = {
   login: (input: LoginInput) =>
     request<unknown>("/api/mobile/login", { method: "POST", body: input, auth: false }).then(
@@ -423,6 +512,12 @@ export const api = {
     request<unknown>(
       `/api/mobile/manager/saha${distId !== undefined ? `?distId=${encodeURIComponent(distId)}` : ""}`,
     ).then(normalizeManagerSaha),
+
+  /** İstisnalar / öngörü (merkez): sessiz müşteri + stok-tükenme riski. `distId` → drill-down. */
+  managerForesight: (distId?: number) =>
+    request<unknown>(
+      `/api/mobile/manager/foresight${distId !== undefined ? `?distId=${encodeURIComponent(distId)}` : ""}`,
+    ).then(normalizeManagerForesight),
 
   routeToday: () => request<unknown>("/api/mobile/route/today").then(normalizeRoute),
 

@@ -21,6 +21,7 @@ import {
   authenticateUser,
   authenticateUserST,
   getCustomer360,
+  getManagerForesight,
   getManagerKomuta,
   getManagerSaha,
   getNearbyOffRoute,
@@ -305,6 +306,24 @@ export function createMobileRoutes(deps: MobileRouteDeps): Hono {
       return c.json(data);
     } catch (error) {
       return serverError(c, "/api/mobile/manager/saha", error);
+    }
+  });
+
+  routes.get("/manager/foresight", async (c) => {
+    const session = await managerSessionFromRequest(c);
+    if (!session) return c.json({ error: "Yönetici oturumu gerekli" }, 403);
+    try {
+      const requestedDistId = parseNonNegativeInteger(c.req.query("distId"));
+      const scope = resolveTenantScope(session, requestedDistId ?? null);
+      const data = await runWithDbId(session.dbId, () =>
+        getManagerForesight(
+          { distKods: scope.distKods, cities: scope.cities },
+          { distId: scopeSingleDistId(scope) },
+        ),
+      );
+      return c.json(data);
+    } catch (error) {
+      return serverError(c, "/api/mobile/manager/foresight", error);
     }
   });
 

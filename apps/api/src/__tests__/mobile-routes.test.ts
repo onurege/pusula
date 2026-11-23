@@ -8,6 +8,7 @@ const core = vi.hoisted(() => {
     authenticateUser: vi.fn(),
     authenticateUserST: vi.fn(),
     getCustomer360: vi.fn(),
+    getManagerForesight: vi.fn(),
     getManagerKomuta: vi.fn(),
     getManagerSaha: vi.fn(),
     getRepInfo: vi.fn(),
@@ -281,5 +282,31 @@ describe("yönetici (merkez) uçları", () => {
     const { app } = buildApp();
     expect((await app.request("/manager/saha")).status).toBe(403);
     expect(core.getManagerSaha).not.toHaveBeenCalled();
+  });
+
+  it("/manager/foresight merkez oturumuyla getManagerForesight döner", async () => {
+    core.verifySession.mockResolvedValue(merkezSession);
+    core.getManagerForesight.mockResolvedValue({
+      generatedAt: "2026-01-01",
+      volumeUnit: "9LE",
+      horizonDays: 30,
+      baselineMonthlyVolume: 0,
+      silent: { customerCount: 0, monthlyVolumeLoss: 0, paretoCount: 0, topCustomers: [] },
+      stockout: { skuCount: 0, lostVolume: 0, lowConfidenceShare: 0, topSkus: [] },
+    });
+    const { app } = buildApp();
+
+    const response = await app.request("/manager/foresight");
+
+    expect(response.status).toBe(200);
+    expect(core.resolveTenantScope).toHaveBeenCalledWith(merkezSession, null);
+    expect(core.getManagerForesight).toHaveBeenCalled();
+  });
+
+  it("/manager/foresight ST oturumuyla 403 (veri çekilmez)", async () => {
+    core.verifySession.mockResolvedValue(stSession);
+    const { app } = buildApp();
+    expect((await app.request("/manager/foresight")).status).toBe(403);
+    expect(core.getManagerForesight).not.toHaveBeenCalled();
   });
 });
