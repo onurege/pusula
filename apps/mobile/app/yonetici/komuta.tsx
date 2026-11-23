@@ -1,52 +1,20 @@
-import { Redirect, Stack } from "expo-router";
 import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
 import { ErrorView, LoadingView } from "@/components/StateViews";
 import { api, type KpiCard, type ManagerKomuta } from "@/lib/api";
 import { formatAmount, formatCompact } from "@/lib/format";
-import { useSession } from "@/lib/session";
-import { colors, font, MIN_TOUCH, radius, space } from "@/lib/theme";
+import { colors, font, radius, space } from "@/lib/theme";
 import { useApi } from "@/lib/use-api";
 
 type Unit = "tl" | "9le";
 
-export default function YoneticiRoute() {
-  const { session } = useSession();
-  if (session.status === "loading") return <LoadingView label="Oturum kontrol ediliyor…" />;
-  if (session.status === "signedOut") return <Redirect href="/" />;
-  // ST kullanıcı yönetici ekranına düşerse kendi kabuğuna dön (savunma derinliği).
-  if (session.role !== "merkez") return <Redirect href="/bugun" />;
-  return <YoneticiScreen ad={session.manager.ad} />;
-}
-
-function YoneticiScreen({ ad }: { ad: string }) {
-  const { signOut } = useSession();
+export default function KomutaScreen() {
   const [unit, setUnit] = useState<Unit>("tl");
   const { state, reload } = useApi(() => api.managerKomuta(undefined, unit), [unit]);
 
   return (
-    <SafeAreaView style={styles.safe} edges={["top"]}>
-      <Stack.Screen options={{ headerShown: false }} />
-      <View style={styles.header}>
-        <View style={styles.headerText}>
-          <Text style={styles.title} accessibilityRole="header">
-            Komuta özeti
-          </Text>
-          <Text style={styles.subtitle}>{ad}</Text>
-        </View>
-        <Pressable
-          onPress={() => void signOut()}
-          accessibilityRole="button"
-          accessibilityLabel="Çıkış yap"
-          style={styles.logout}
-        >
-          <Text style={styles.logoutText}>Çıkış</Text>
-        </Pressable>
-      </View>
-
+    <View style={styles.screen}>
       <UnitToggle unit={unit} onChange={setUnit} />
-
       {state.status === "loading" ? (
         <LoadingView label="Rapor yükleniyor…" />
       ) : state.status === "error" ? (
@@ -54,7 +22,7 @@ function YoneticiScreen({ ad }: { ad: string }) {
       ) : (
         <Content data={state.data} />
       )}
-    </SafeAreaView>
+    </View>
   );
 }
 
@@ -172,23 +140,10 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: colors.bg },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: space.lg,
-    paddingTop: space.sm,
-    paddingBottom: space.sm,
-  },
-  headerText: { flexShrink: 1, gap: 2 },
-  title: { fontSize: font.heading, fontWeight: "800", color: colors.fg },
-  subtitle: { fontSize: font.body, color: colors.muted },
-  logout: { minHeight: MIN_TOUCH, justifyContent: "center", paddingHorizontal: space.sm },
-  logoutText: { color: colors.accent, fontSize: font.body, fontWeight: "700" },
+  screen: { flex: 1, backgroundColor: colors.bg },
   toggle: {
     flexDirection: "row",
-    marginHorizontal: space.lg,
+    margin: space.lg,
     marginBottom: space.sm,
     backgroundColor: colors.surface2,
     borderRadius: radius.md,
@@ -204,7 +159,7 @@ const styles = StyleSheet.create({
   toggleItemActive: { backgroundColor: colors.surface },
   toggleText: { fontSize: font.body, color: colors.muted, fontWeight: "600" },
   toggleTextActive: { color: colors.fg },
-  content: { padding: space.lg, gap: space.lg, paddingBottom: space.xl * 2 },
+  content: { paddingHorizontal: space.lg, paddingBottom: space.xl * 2, gap: space.lg },
   kpiGrid: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
   kpi: {
     flexBasis: "47%",

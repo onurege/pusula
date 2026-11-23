@@ -22,6 +22,7 @@ import {
   authenticateUserST,
   getCustomer360,
   getManagerKomuta,
+  getManagerSaha,
   getNearbyOffRoute,
   getRepInfo,
   getRepPerformance,
@@ -286,6 +287,24 @@ export function createMobileRoutes(deps: MobileRouteDeps): Hono {
       return c.json(data);
     } catch (error) {
       return serverError(c, "/api/mobile/manager/komuta", error);
+    }
+  });
+
+  routes.get("/manager/saha", async (c) => {
+    const session = await managerSessionFromRequest(c);
+    if (!session) return c.json({ error: "Yönetici oturumu gerekli" }, 403);
+    try {
+      const requestedDistId = parseNonNegativeInteger(c.req.query("distId"));
+      const scope = resolveTenantScope(session, requestedDistId ?? null);
+      const data = await runWithDbId(session.dbId, () =>
+        getManagerSaha(
+          { distKods: scope.distKods, cities: scope.cities },
+          { distId: scopeSingleDistId(scope) },
+        ),
+      );
+      return c.json(data);
+    } catch (error) {
+      return serverError(c, "/api/mobile/manager/saha", error);
     }
   });
 

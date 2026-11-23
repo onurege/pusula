@@ -48,6 +48,29 @@ export type ManagerKomuta = {
   trend: ManagerTrendPoint[];
 };
 
+/** Saha ekibi (/api/mobile/manager/saha). */
+export type ManagerSahaRep = {
+  repId: number;
+  ad: string;
+  distributor: string | null;
+  ziyaret: number;
+  aktifMusteri: number;
+  donusumPct: number;
+  rutDisiPct: number;
+  rank: number;
+};
+
+export type ManagerSaha = {
+  generatedAt: string | null;
+  son7gZiyaret: number;
+  son7gAktifTemsilci: number;
+  son7gDonusumPct: number;
+  kapsamaPct: number;
+  kapsananMusteri: number;
+  aktifMusteri: number;
+  reps: ManagerSahaRep[];
+};
+
 /** Öneri motoru tipleri (reorder / reorder-v2). Bilinmeyen değer ham gösterilir. */
 export type SuggestionType = "gecikmis" | "winback" | "caprazSatis" | (string & {});
 
@@ -342,6 +365,34 @@ function normalizeManagerKomuta(raw: unknown): ManagerKomuta {
   };
 }
 
+function normalizeManagerSaha(raw: unknown): ManagerSaha {
+  const o = (raw ?? {}) as Record<string, unknown>;
+  return {
+    generatedAt: strOrNull(o.generatedAt),
+    son7gZiyaret: num(o.son7gZiyaret),
+    son7gAktifTemsilci: num(o.son7gAktifTemsilci),
+    son7gDonusumPct: num(o.son7gDonusumPct),
+    kapsamaPct: num(o.kapsamaPct),
+    kapsananMusteri: num(o.kapsananMusteri),
+    aktifMusteri: num(o.aktifMusteri),
+    reps: Array.isArray(o.reps)
+      ? o.reps.map((rep) => {
+          const r = (rep ?? {}) as Record<string, unknown>;
+          return {
+            repId: num(r.repId),
+            ad: strOrNull(r.ad) ?? "—",
+            distributor: strOrNull(r.distributor),
+            ziyaret: num(r.ziyaret),
+            aktifMusteri: num(r.aktifMusteri),
+            donusumPct: num(r.donusumPct),
+            rutDisiPct: num(r.rutDisiPct),
+            rank: num(r.rank),
+          };
+        })
+      : [],
+  };
+}
+
 export const api = {
   login: (input: LoginInput) =>
     request<unknown>("/api/mobile/login", { method: "POST", body: input, auth: false }).then(
@@ -366,6 +417,12 @@ export const api = {
       normalizeManagerKomuta,
     );
   },
+
+  /** Saha ekibi performansı (merkez). `distId` → bölgeye drill-down. */
+  managerSaha: (distId?: number) =>
+    request<unknown>(
+      `/api/mobile/manager/saha${distId !== undefined ? `?distId=${encodeURIComponent(distId)}` : ""}`,
+    ).then(normalizeManagerSaha),
 
   routeToday: () => request<unknown>("/api/mobile/route/today").then(normalizeRoute),
 

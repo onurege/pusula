@@ -18,7 +18,7 @@ export default function TabsLayout() {
   const { session, signOut } = useSession();
   // Yönetici (merkez) ST kabuğuna düşerse kendi ekranına dön (savunma derinliği).
   if (session.status === "signedIn" && session.role === "merkez") {
-    return <Redirect href="/yonetici" />;
+    return <Redirect href="/yonetici/komuta" />;
   }
   return (
     <RequireSession>

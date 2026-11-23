@@ -9,6 +9,7 @@ const core = vi.hoisted(() => {
     authenticateUserST: vi.fn(),
     getCustomer360: vi.fn(),
     getManagerKomuta: vi.fn(),
+    getManagerSaha: vi.fn(),
     getRepInfo: vi.fn(),
     getTodayRoute: vi.fn(),
     isStDemoLoginAllowed: vi.fn(),
@@ -252,5 +253,33 @@ describe("yönetici (merkez) uçları", () => {
     const response = await app.request("/manager/me");
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ manager: { ad: "Merkez", role: "merkez" } });
+  });
+
+  it("/manager/saha merkez oturumuyla getManagerSaha döner", async () => {
+    core.verifySession.mockResolvedValue(merkezSession);
+    core.getManagerSaha.mockResolvedValue({
+      generatedAt: "2026-01-01",
+      son7gZiyaret: 0,
+      son7gAktifTemsilci: 0,
+      son7gDonusumPct: 0,
+      kapsamaPct: 0,
+      kapsananMusteri: 0,
+      aktifMusteri: 0,
+      reps: [],
+    });
+    const { app } = buildApp();
+
+    const response = await app.request("/manager/saha");
+
+    expect(response.status).toBe(200);
+    expect(core.resolveTenantScope).toHaveBeenCalledWith(merkezSession, null);
+    expect(core.getManagerSaha).toHaveBeenCalled();
+  });
+
+  it("/manager/saha ST oturumuyla 403 (veri çekilmez)", async () => {
+    core.verifySession.mockResolvedValue(stSession);
+    const { app } = buildApp();
+    expect((await app.request("/manager/saha")).status).toBe(403);
+    expect(core.getManagerSaha).not.toHaveBeenCalled();
   });
 });
