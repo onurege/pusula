@@ -62,23 +62,20 @@ function Content({ data }: { data: ManagerKomuta }) {
   // Yalnız bir veri varsa seçici gereksiz — doğrudan o paneli göster.
   const active: Panel = !hasBolge ? "trend" : !hasTrend ? "bolge" : panel;
 
+  // Tüm içerik tek ScrollView'da birlikte kayar (KPI + tazelik + segment +
+  // liste); iç tabloyu ayrı kaydırmak yerine sayfa komple kayar. ₺/9LE toggle
+  // bunun dışında sabit kalır (mod kontrolü).
   return (
-    <View style={styles.body}>
-      {/* Sabit çapa: KPI özeti + tazelik + odak seçici hep görünür. */}
-      <View style={styles.anchor}>
-        <View style={styles.kpiGrid}>
-          {data.kpis.map((k) => (
-            <KpiTile key={k.id} kpi={k} />
-          ))}
-        </View>
-        <View style={styles.metaBar}>
-          <FreshnessTag generatedAt={data.generatedAt} />
-        </View>
-        {hasBolge && hasTrend ? <PanelToggle panel={active} onChange={setPanel} /> : null}
+    <ScrollView style={styles.body} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <View style={styles.kpiGrid}>
+        {data.kpis.map((k) => (
+          <KpiTile key={k.id} kpi={k} />
+        ))}
       </View>
+      <FreshnessTag generatedAt={data.generatedAt} />
+      {hasBolge && hasTrend ? <PanelToggle panel={active} onChange={setPanel} /> : null}
 
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        {!hasBolge && !hasTrend ? (
+      {!hasBolge && !hasTrend ? (
           <Text style={styles.empty}>Bu kapsamda bölge/trend verisi yok.</Text>
         ) : active === "bolge" ? (
           <Section title="Bölgeler">
@@ -118,8 +115,7 @@ function Content({ data }: { data: ManagerKomuta }) {
             ))}
           </Section>
         )}
-      </ScrollView>
-    </View>
+    </ScrollView>
   );
 }
 
@@ -195,7 +191,6 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   body: { flex: 1 },
-  anchor: { paddingHorizontal: space.lg, gap: space.sm },
   toggle: {
     flexDirection: "row",
     backgroundColor: colors.surface2,
@@ -213,8 +208,7 @@ const styles = StyleSheet.create({
   toggleItemActive: { backgroundColor: colors.surface },
   toggleText: { fontSize: font.body, color: colors.muted, fontWeight: "600" },
   toggleTextActive: { color: colors.fg },
-  metaBar: { paddingBottom: space.xs },
-  content: { paddingHorizontal: space.lg, paddingTop: space.sm, paddingBottom: space.xl * 2, gap: space.lg },
+  content: { paddingHorizontal: space.lg, paddingTop: space.sm, paddingBottom: space.xl * 2, gap: space.sm },
   kpiGrid: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
   kpi: {
     flexBasis: "47%",
