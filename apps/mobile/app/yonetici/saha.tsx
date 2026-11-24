@@ -20,44 +20,37 @@ function pct(n: number): string {
 }
 
 function Content({ data }: { data: ManagerSaha }) {
+  // Tüm içerik tek ScrollView'da birlikte kayar (KPI + tazelik + temsilci
+  // listesi); ayrı iç-scroll yok — sayfa komple kayar.
   return (
-    <View style={styles.screen}>
-      {/* Karar özeti (7g KPI) + tazelik = sabit çapa; temsilci sıralaması ayrı
-       * kayar. Önceden tüm liste KPI'larla birlikte kayıyordu → çapa kaybı. */}
-      <View style={styles.anchor}>
-        <View style={styles.kpiGrid}>
-          <Kpi label="Ziyaret · 7g" value={formatAmount(data.son7gZiyaret)} />
-          <Kpi label="Aktif temsilci · 7g" value={formatAmount(data.son7gAktifTemsilci)} />
-          <Kpi label="Strike rate · 7g" value={pct(data.son7gDonusumPct)} tone="accent" />
-          <Kpi
-            label="Kapsama"
-            value={pct(data.kapsamaPct)}
-            sub={`${formatAmount(data.kapsananMusteri)} / ${formatAmount(data.aktifMusteri)} müşteri`}
-          />
-        </View>
-        <View style={styles.metaBar}>
-          <FreshnessTag generatedAt={data.generatedAt} />
-        </View>
+    <ScrollView
+      style={styles.screen}
+      contentContainerStyle={styles.content}
+      showsVerticalScrollIndicator={false}
+    >
+      <View style={styles.kpiGrid}>
+        <Kpi label="Ziyaret · 7g" value={formatAmount(data.son7gZiyaret)} />
+        <Kpi label="Aktif temsilci · 7g" value={formatAmount(data.son7gAktifTemsilci)} />
+        <Kpi label="Strike rate · 7g" value={pct(data.son7gDonusumPct)} tone="accent" />
+        <Kpi
+          label="Kapsama"
+          value={pct(data.kapsamaPct)}
+          sub={`${formatAmount(data.kapsananMusteri)} / ${formatAmount(data.aktifMusteri)} müşteri`}
+        />
       </View>
-
-      <ScrollView
-        contentContainerStyle={styles.listContent}
-        style={styles.list}
-        showsVerticalScrollIndicator={false}
-      >
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle} accessibilityRole="header">
-            Temsilci sıralaması
-          </Text>
-          <ExpandableRows
-            emptyLabel="Bu kapsamda temsilci verisi yok."
-            rows={data.reps.map((r) => (
-              <RepRow key={r.repId} rep={r} />
-            ))}
-          />
-        </View>
-      </ScrollView>
-    </View>
+      <FreshnessTag generatedAt={data.generatedAt} />
+      <View style={styles.section}>
+        <Text style={styles.sectionTitle} accessibilityRole="header">
+          Temsilci sıralaması
+        </Text>
+        <ExpandableRows
+          emptyLabel="Bu kapsamda temsilci verisi yok."
+          rows={data.reps.map((r) => (
+            <RepRow key={r.repId} rep={r} />
+          ))}
+        />
+      </View>
+    </ScrollView>
   );
 }
 
@@ -117,7 +110,7 @@ function Kpi({
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
-  anchor: { paddingHorizontal: space.lg, paddingTop: space.lg, gap: space.sm },
+  content: { paddingHorizontal: space.lg, paddingTop: space.lg, paddingBottom: space.xl * 2, gap: space.sm },
   kpiGrid: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
   kpi: {
     flexBasis: "47%",
@@ -132,9 +125,6 @@ const styles = StyleSheet.create({
   kpiLabel: { fontSize: font.caption, color: colors.muted, minHeight: 32 },
   kpiValue: { fontSize: font.heading, fontWeight: "800", color: colors.fg },
   kpiSub: { fontSize: font.caption, color: colors.fg2 },
-  metaBar: { paddingBottom: space.xs },
-  list: { flex: 1 },
-  listContent: { paddingHorizontal: space.lg, paddingBottom: space.xl * 2 },
   section: {
     gap: space.sm,
     padding: space.lg,
