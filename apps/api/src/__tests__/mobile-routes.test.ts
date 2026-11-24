@@ -10,8 +10,10 @@ const core = vi.hoisted(() => {
     getCustomer360: vi.fn(),
     getManagerForesight: vi.fn(),
     getManagerKomuta: vi.fn(),
+    getManagerMarka: vi.fn(),
     getManagerSaha: vi.fn(),
     getRepInfo: vi.fn(),
+    getTenantConfig: vi.fn((): { strategicBrands: string[] } => ({ strategicBrands: [] })),
     getTodayRoute: vi.fn(),
     isStDemoLoginAllowed: vi.fn(),
     listSelectableDatabases: vi.fn((): Array<{ id: string; label: string }> => []),
@@ -308,5 +310,37 @@ describe("yönetici (merkez) uçları", () => {
     const { app } = buildApp();
     expect((await app.request("/manager/foresight")).status).toBe(403);
     expect(core.getManagerForesight).not.toHaveBeenCalled();
+  });
+
+  it("/manager/marka merkez oturumuyla getManagerMarka döner (strategicBrands tenant config'ten)", async () => {
+    core.verifySession.mockResolvedValue(merkezSession);
+    core.getTenantConfig.mockReturnValue({ strategicBrands: ["Jagermeister"] });
+    core.getManagerMarka.mockResolvedValue({
+      generatedAt: "2026-01-01",
+      toplamCiro30: 0,
+      aktifMusteriToplam: 0,
+      topMarka: null,
+      topMarkaPayPct: 0,
+      stratejikPayPct: 0,
+      markaSayisi: 0,
+      share: [],
+      penetration: [],
+      momentum: [],
+    });
+    const { app } = buildApp();
+
+    const response = await app.request("/manager/marka");
+
+    expect(response.status).toBe(200);
+    expect(core.resolveTenantScope).toHaveBeenCalledWith(merkezSession, null);
+    expect(core.getManagerMarka).toHaveBeenCalled();
+    expect(core.getManagerMarka.mock.calls[0]?.[1]).toMatchObject({ strategicBrands: ["Jagermeister"] });
+  });
+
+  it("/manager/marka ST oturumuyla 403 (veri çekilmez)", async () => {
+    core.verifySession.mockResolvedValue(stSession);
+    const { app } = buildApp();
+    expect((await app.request("/manager/marka")).status).toBe(403);
+    expect(core.getManagerMarka).not.toHaveBeenCalled();
   });
 });

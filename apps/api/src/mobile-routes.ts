@@ -23,10 +23,12 @@ import {
   getCustomer360,
   getManagerForesight,
   getManagerKomuta,
+  getManagerMarka,
   getManagerSaha,
   getNearbyOffRoute,
   getRepInfo,
   getRepPerformance,
+  getTenantConfig,
   getTodayRoute,
   isStDemoLoginAllowed,
   listSelectableDatabases,
@@ -324,6 +326,27 @@ export function createMobileRoutes(deps: MobileRouteDeps): Hono {
       return c.json(data);
     } catch (error) {
       return serverError(c, "/api/mobile/manager/foresight", error);
+    }
+  });
+
+  routes.get("/manager/marka", async (c) => {
+    const session = await managerSessionFromRequest(c);
+    if (!session) return c.json({ error: "Yönetici oturumu gerekli" }, 403);
+    try {
+      const requestedDistId = parseNonNegativeInteger(c.req.query("distId"));
+      const scope = resolveTenantScope(session, requestedDistId ?? null);
+      // Stratejik markalar tenant config'ten (süreç-global TENANT); dashboard'un
+      // /api/wietnauer/marka handler'ıyla aynı kaynak.
+      const strategicBrands = getTenantConfig().strategicBrands ?? [];
+      const data = await runWithDbId(session.dbId, () =>
+        getManagerMarka(
+          { distKods: scope.distKods, cities: scope.cities },
+          { distId: scopeSingleDistId(scope), strategicBrands },
+        ),
+      );
+      return c.json(data);
+    } catch (error) {
+      return serverError(c, "/api/mobile/manager/marka", error);
     }
   });
 

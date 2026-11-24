@@ -109,6 +109,39 @@ export type ManagerForesight = {
   };
 };
 
+/** Marka & kanal (/api/mobile/manager/marka). */
+export type MarkaShareRow = {
+  marka: string;
+  ciro: number;
+  payPct: number;
+  musteriSayi: number;
+  stratejik: boolean;
+};
+export type MarkaPenetrationRow = {
+  marka: string;
+  penetrasyonPct: number;
+  musteriSayi: number;
+  stratejik: boolean;
+};
+export type MarkaMomentumRow = {
+  marka: string;
+  ciro30: number;
+  son30Pay90Pct: number;
+  stratejik: boolean;
+};
+export type ManagerMarka = {
+  generatedAt: string | null;
+  toplamCiro30: number;
+  aktifMusteriToplam: number;
+  topMarka: string | null;
+  topMarkaPayPct: number;
+  stratejikPayPct: number;
+  markaSayisi: number;
+  share: MarkaShareRow[];
+  penetration: MarkaPenetrationRow[];
+  momentum: MarkaMomentumRow[];
+};
+
 /** Öneri motoru tipleri (reorder / reorder-v2). Bilinmeyen değer ham gösterilir. */
 export type SuggestionType = "gecikmis" | "winback" | "caprazSatis" | (string & {});
 
@@ -482,6 +515,56 @@ function normalizeManagerForesight(raw: unknown): ManagerForesight {
   };
 }
 
+function normalizeManagerMarka(raw: unknown): ManagerMarka {
+  const o = (raw ?? {}) as Record<string, unknown>;
+  const share = Array.isArray(o.share)
+    ? o.share.map((s) => {
+        const r = (s ?? {}) as Record<string, unknown>;
+        return {
+          marka: strOrNull(r.marka) ?? "—",
+          ciro: num(r.ciro),
+          payPct: num(r.payPct),
+          musteriSayi: num(r.musteriSayi),
+          stratejik: r.stratejik === true,
+        };
+      })
+    : [];
+  const penetration = Array.isArray(o.penetration)
+    ? o.penetration.map((p) => {
+        const r = (p ?? {}) as Record<string, unknown>;
+        return {
+          marka: strOrNull(r.marka) ?? "—",
+          penetrasyonPct: num(r.penetrasyonPct),
+          musteriSayi: num(r.musteriSayi),
+          stratejik: r.stratejik === true,
+        };
+      })
+    : [];
+  const momentum = Array.isArray(o.momentum)
+    ? o.momentum.map((m) => {
+        const r = (m ?? {}) as Record<string, unknown>;
+        return {
+          marka: strOrNull(r.marka) ?? "—",
+          ciro30: num(r.ciro30),
+          son30Pay90Pct: num(r.son30Pay90Pct),
+          stratejik: r.stratejik === true,
+        };
+      })
+    : [];
+  return {
+    generatedAt: strOrNull(o.generatedAt),
+    toplamCiro30: num(o.toplamCiro30),
+    aktifMusteriToplam: num(o.aktifMusteriToplam),
+    topMarka: strOrNull(o.topMarka),
+    topMarkaPayPct: num(o.topMarkaPayPct),
+    stratejikPayPct: num(o.stratejikPayPct),
+    markaSayisi: num(o.markaSayisi),
+    share,
+    penetration,
+    momentum,
+  };
+}
+
 export const api = {
   login: (input: LoginInput) =>
     request<unknown>("/api/mobile/login", { method: "POST", body: input, auth: false }).then(
@@ -518,6 +601,12 @@ export const api = {
     request<unknown>(
       `/api/mobile/manager/foresight${distId !== undefined ? `?distId=${encodeURIComponent(distId)}` : ""}`,
     ).then(normalizeManagerForesight),
+
+  /** Marka & kanal (merkez): portföy payı + penetrasyon + ivme. `distId` → drill-down. */
+  managerMarka: (distId?: number) =>
+    request<unknown>(
+      `/api/mobile/manager/marka${distId !== undefined ? `?distId=${encodeURIComponent(distId)}` : ""}`,
+    ).then(normalizeManagerMarka),
 
   routeToday: () => request<unknown>("/api/mobile/route/today").then(normalizeRoute),
 

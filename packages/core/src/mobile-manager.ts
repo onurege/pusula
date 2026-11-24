@@ -12,6 +12,7 @@
  */
 import { getCockpitForesight } from "./cockpit-foresight.js";
 import { getKomutaSnapshot, type KomutaKpiCard } from "./komuta.js";
+import { getWietnauerMarkaSnapshot } from "./wietnauer-marka.js";
 import { getWietnauerSahaSnapshot } from "./wietnauer-saha.js";
 
 /** Oturumdan türetilen veri kapsamı (TenantScope'un API'ye lazım olan alt kümesi). */
@@ -266,5 +267,132 @@ export async function getManagerForesight(
       lowConfidenceShare: snap.stockout.lowConfidenceShare,
       topSkus,
     },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Marka & kanal — portföy payı / penetrasyon (PoD) / ivme, bölge-scope'lu
+// ---------------------------------------------------------------------------
+
+/** Mobil üst listede gösterilecek en fazla marka. */
+const MARKA_TOP_N = 20;
+
+export type ManagerMarkaShareRow = {
+  marka: string;
+  /** Son 30g net ciro (₺). */
+  ciro: number;
+  /** Portföy içindeki ciro payı %. */
+  payPct: number;
+  musteriSayi: number;
+  stratejik: boolean;
+};
+
+export type ManagerMarkaPenetrationRow = {
+  marka: string;
+  /** Bu markayı son 30g alan müşteri / toplam aktif müşteri %. */
+  penetrasyonPct: number;
+  musteriSayi: number;
+  stratejik: boolean;
+};
+
+export type ManagerMarkaMomentumRow = {
+  marka: string;
+  /** Son 30g net ciro (₺). */
+  ciro30: number;
+  /** 90g pencere içinde son 30g'in payı % — ivme göstergesi (nötr ≈ %33). */
+  son30Pay90Pct: number;
+  stratejik: boolean;
+};
+
+export type ManagerMarka = {
+  generatedAt: string;
+  /** Portföy toplam ciro (son 30g, ₺) — pay paydası. */
+  toplamCiro30: number;
+  /** Aktif müşteri (son 30g) — penetrasyon paydası. */
+  aktifMusteriToplam: number;
+  /** En yüksek paylı marka ve payı (manşet). */
+  topMarka: string | null;
+  topMarkaPayPct: number;
+  /** Stratejik markaların birleşik ciro payı %. */
+  stratejikPayPct: number;
+  /** Portföydeki (gerçek) marka sayısı — "Diğer"/dip-toplam hariç. */
+  markaSayisi: number;
+  share: ManagerMarkaShareRow[];
+  penetration: ManagerMarkaPenetrationRow[];
+  momentum: ManagerMarkaMomentumRow[];
+};
+
+export type ManagerMarkaOptions = {
+  distId?: number | null;
+  /** Stratejik marka adları (tenant config'ten; API katmanı geçirir). */
+  strategicBrands?: string[];
+};
+
+/**
+ * Marka & kanal özeti (mobil): portföy payı + penetrasyon (PoD) + ivme.
+ * Çekirdek `getWietnauerMarkaSnapshot` yeniden kullanılır (Weitnauer tenant'ına
+ * özel). "Diğer"/dip-toplam katlanmış satırlar atılır; her liste kendi ölçütüne
+ * göre global sıralanıp ilk 20'ye indirgenir. Bölge-scope sunucu-otoriter.
+ */
+export async function getManagerMarka(
+  scope: ManagerScope,
+  options: ManagerMarkaOptions = {},
+): Promise<ManagerMarka> {
+  const snap = await getWietnauerMarkaSnapshot({
+    allowedDistKods: scope.distKods,
+    allowedCities: scope.cities,
+    distId: options.distId ?? null,
+    strategicBrands: options.strategicBrands ?? [],
+  });
+
+  // portfolio zaten ciro'ya göre azalan sıralı; "Diğer"/dip-toplam atılır.
+  const realBrands = snap.portfolio.filter((r) => !r.isOther && !r.isTotal);
+  const top = realBrands[0] ?? null;
+  const stratejikPayPct = realBrands
+    .filter((r) => r.isStratejik)
+    .reduce((sum, r) => sum + r.payPct, 0);
+
+  const share: ManagerMarkaShareRow[] = realBrands.slice(0, MARKA_TOP_N).map((r) => ({
+    marka: r.marka,
+    ciro: r.ciro,
+    payPct: r.payPct,
+    musteriSayi: r.musteriSayi,
+    stratejik: r.isStratejik,
+  }));
+
+  const penetration: ManagerMarkaPenetrationRow[] = snap.penetration
+    .filter((r) => !r.isOther && !r.isTotal)
+    .sort((a, b) => b.penetrasyonPct - a.penetrasyonPct)
+    .slice(0, MARKA_TOP_N)
+    .map((r) => ({
+      marka: r.marka,
+      penetrasyonPct: r.penetrasyonPct,
+      musteriSayi: r.musteriSayi,
+      stratejik: r.isStratejik,
+    }));
+
+  // İvme: büyük markalar önce (ciro30 azalan); satır içinde hızlanıyor/yavaşlıyor
+  // göstergesi son30Pay90Pct ile UI'da. Küçük marka gürültüsü böyle önlenir.
+  const momentum: ManagerMarkaMomentumRow[] = [...snap.windowComparison]
+    .sort((a, b) => b.ciro30 - a.ciro30)
+    .slice(0, MARKA_TOP_N)
+    .map((r) => ({
+      marka: r.marka,
+      ciro30: r.ciro30,
+      son30Pay90Pct: r.son30Pay90Pct,
+      stratejik: r.isStratejik,
+    }));
+
+  return {
+    generatedAt: snap.generatedAt,
+    toplamCiro30: snap.toplamCiro30,
+    aktifMusteriToplam: snap.aktifMusteriToplam,
+    topMarka: top ? top.marka : null,
+    topMarkaPayPct: top ? top.payPct : 0,
+    stratejikPayPct,
+    markaSayisi: realBrands.length,
+    share,
+    penetration,
+    momentum,
   };
 }
