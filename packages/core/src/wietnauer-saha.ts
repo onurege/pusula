@@ -53,6 +53,7 @@ import { getCustomerBreakdownMeta, getRegionBreakdownMeta } from "./tenant/index
 import { customerBreakdownJoin, customerBreakdownLabelExpr } from "./tenant/customer-breakdown-sql.js";
 import { regionBreakdownJoin, regionBreakdownLabelExpr } from "./tenant/region-breakdown-sql.js";
 import { cityFactClause, cityCacheTag } from "./auth.js";
+import { factYearClause } from "./fact-year.js";
 
 const CACHE_DOMAIN = "wietnauer-saha";
 // v5: cache-key scope fragmentation düzeltmesi (VYK-01) — dist filtresi
@@ -370,7 +371,7 @@ async function fetchCoverage(
       FROM dbo.TBLMSDFATURA f
       WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
         AND f.TRHISLEMTARIHI >= ${win.lower}
-        AND f.TRHISLEMTARIHI <  ${win.upper}${cityFactClause(cities)}
+        AND f.TRHISLEMTARIHI <  ${win.upper}${factYearClause("f", `${win.lower}`, `${win.upper}`)}${cityFactClause(cities)}
     ),
     ziyaret AS (
       SELECT DISTINCT z.LNGMUSTERIKOD, o.LNGDISTKOD AS dist_id
@@ -492,7 +493,7 @@ async function fetchRepPerformance(
       FROM dbo.TBLMSDFATURA f
       WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
         AND f.TRHISLEMTARIHI >= ${win.lower}
-        AND f.TRHISLEMTARIHI <  ${win.upper}${cityFactClause(cities)}
+        AND f.TRHISLEMTARIHI <  ${win.upper}${factYearClause("f", `${win.lower}`, `${win.upper}`)}${cityFactClause(cities)}
       GROUP BY f.LNGSTKOD, f.LNGDISTKOD
     )
     SELECT

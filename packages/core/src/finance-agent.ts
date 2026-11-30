@@ -20,6 +20,7 @@ import { withCache } from "./cache.js";
 import { currentDate, sqlNow } from "./now.js";
 import { distFilterClause, type TenantScope } from "./auth.js";
 import { getRegionBreakdownMeta } from "./tenant/index.js";
+import { factYearClause } from "./fact-year.js";
 
 const CACHE_DOMAIN = "finance-agent";
 
@@ -175,7 +176,7 @@ async function fetchRegionTotal(
           f.TRHISLEMTARIHI >= DATEADD(day, -395, ${sqlNow()})
           AND f.TRHISLEMTARIHI < DATEADD(day, -365, ${sqlNow()})
         )
-      )
+      )${factYearClause("f", `DATEADD(day, -395, ${sqlNow()})`, `DATEADD(day, 1, ${sqlNow()})`)}
   `;
   const out = await runReadOnly(sql, {
     limit: 1,
@@ -230,7 +231,7 @@ async function fetchDistFactors(
           f.TRHISLEMTARIHI >= DATEADD(day, -395, ${sqlNow()})
           AND f.TRHISLEMTARIHI < DATEADD(day, -365, ${sqlNow()})
         )
-      )
+      )${factYearClause("f", `DATEADD(day, -395, ${sqlNow()})`, `DATEADD(day, 1, ${sqlNow()})`)}
     GROUP BY d.TXTAD
     ORDER BY ABS(SUM(CASE WHEN f.TRHISLEMTARIHI >= DATEADD(day, -30, ${sqlNow()})
                           THEN ${valExpr} ELSE 0 END)
@@ -305,7 +306,7 @@ async function fetchChannelFactors(
           f.TRHISLEMTARIHI >= DATEADD(day, -395, ${sqlNow()})
           AND f.TRHISLEMTARIHI < DATEADD(day, -365, ${sqlNow()})
         )
-      )
+      )${factYearClause("f", `DATEADD(day, -395, ${sqlNow()})`, `DATEADD(day, 1, ${sqlNow()})`)}
     GROUP BY ISNULL(NULLIF(LTRIM(RTRIM(g.TXTAD)), ''), '(Grupsuz)')
     ORDER BY ABS(SUM(CASE WHEN f.TRHISLEMTARIHI >= DATEADD(day, -30, ${sqlNow()})
                           THEN ${valExpr} ELSE 0 END)
@@ -380,7 +381,7 @@ async function fetchProductFactors(
           f.TRHISLEMTARIHI >= DATEADD(day, -395, ${sqlNow()})
           AND f.TRHISLEMTARIHI < DATEADD(day, -365, ${sqlNow()})
         )
-      )
+      )${factYearClause("f", `DATEADD(day, -395, ${sqlNow()})`, `DATEADD(day, 1, ${sqlNow()})`)}
     GROUP BY ${groupByExpr}
     ORDER BY ABS(SUM(CASE WHEN f.TRHISLEMTARIHI >= DATEADD(day, -30, ${sqlNow()})
                           THEN bd.DBLNETFIYAT ELSE 0 END)
@@ -473,7 +474,7 @@ async function fetchCustomerStats(
           f.TRHISLEMTARIHI >= DATEADD(day, -395, ${sqlNow()})
           AND f.TRHISLEMTARIHI < DATEADD(day, -365, ${sqlNow()})
         )
-      )
+      )${factYearClause("f", `DATEADD(day, -395, ${sqlNow()})`, `DATEADD(day, 1, ${sqlNow()})`)}
   `;
   const out = await runReadOnly(sql, {
     limit: 1,
@@ -499,7 +500,7 @@ async function fetchCustomerStats(
         AND d.${regionCol()} = '${escKod}'
         ${productFilterForChurn("p")}
         ${distClause}
-        AND f.TRHISLEMTARIHI >= DATEADD(day, -395, ${sqlNow()})
+        AND f.TRHISLEMTARIHI >= DATEADD(day, -395, ${sqlNow()})${factYearClause("f", `DATEADD(day, -395, ${sqlNow()})`)}
         AND f.TRHISLEMTARIHI <  DATEADD(day, -365, ${sqlNow()})
     ) prev
     LEFT JOIN (
@@ -512,7 +513,7 @@ async function fetchCustomerStats(
         AND d2.${regionCol()} = '${escKod}'
         ${productFilterForChurn("c")}
         ${distClauseF2}
-        AND f2.TRHISLEMTARIHI >= DATEADD(day, -30, ${sqlNow()})
+        AND f2.TRHISLEMTARIHI >= DATEADD(day, -30, ${sqlNow()})${factYearClause("f2", `DATEADD(day, -30, ${sqlNow()})`)}
         AND f2.TRHISLEMTARIHI <  DATEADD(day, 1, ${sqlNow()})
     ) cur ON cur.LNGMUSTERIKOD = prev.LNGMUSTERIKOD
     WHERE cur.LNGMUSTERIKOD IS NULL

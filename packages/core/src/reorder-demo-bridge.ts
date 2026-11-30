@@ -15,6 +15,7 @@
  */
 import { runReadOnly } from "./db.js";
 import { sqlNow } from "./now.js";
+import { factYearClause } from "./fact-year.js";
 
 // Modül-ömrü cache — havuz bir kez çözülür (tek-sefer ~10sn DB taraması demo
 // açılışında; sonraki tüm demo tıklamaları anında eşlenir). Reorder'ın
@@ -34,7 +35,7 @@ async function loadRealCustomerPool(): Promise<number[]> {
       AND EXISTS (
         SELECT 1 FROM dbo.TBLMSDFATURA f
         WHERE f.LNGMUSTERIKOD = m.LNGKOD AND f.BYTTUR = 0 AND f.BYTDURUM = 0
-          AND f.TRHISLEMTARIHI >= DATEADD(day, -365, ${sqlNow()})
+          AND f.TRHISLEMTARIHI >= DATEADD(day, -365, ${sqlNow()})${factYearClause("f", `DATEADD(day, -365, ${sqlNow()})`)}
       )
     ORDER BY m.LNGKOD DESC`;
   const r = await runReadOnly(sql, { limit: 800, timeoutMs: 60_000 });

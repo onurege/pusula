@@ -19,6 +19,7 @@
  */
 import { withCache } from "./cache.js";
 import { sqlNow } from "./now.js";
+import { factYearClause } from "./fact-year.js";
 import { runReadOnly } from "./db.js";
 import { getCustomerBreakdownMeta, getProductBreakdownMeta } from "./tenant/index.js";
 import { customerBreakdownJoin, customerBreakdownLabelExpr } from "./tenant/customer-breakdown-sql.js";
@@ -161,6 +162,15 @@ function normalizeDateRange(
   return { dateFrom: null, dateTo: null };
 }
 
+type YearBounds = { lower: string; upper: string };
+
+/** `column` "f.TRHISLEMTARIHI" ise alias "f"; niteliksiz ise tek-tablo FROM
+ *  dbo.TBLMSDFATURA (alias'sız) → tablo adıyla nitelenir. */
+function yearPrune(column: string, lower: string, upper: string): string {
+  const alias = column.includes(".") ? column.split(".")[0]! : "TBLMSDFATURA";
+  return factYearClause(alias, lower, upper);
+}
+
 /**
  * KAPALI PENCERE tarih clause'u: aralık verilmişse `>= dateFrom AND <
  * dateTo+1gün`; verilmemişse `defaultClause` (fetcher'ın kendi varsayılan
@@ -171,11 +181,15 @@ function dateRangeClause(
   dateFrom: string | null,
   dateTo: string | null,
   defaultClause: string,
+  defaultBounds: YearBounds,
 ): string {
   if (dateFrom != null && dateTo != null) {
-    return `${column} >= '${dateFrom}' AND ${column} < DATEADD(day, 1, '${dateTo}')`;
+    return (
+      `${column} >= '${dateFrom}' AND ${column} < DATEADD(day, 1, '${dateTo}')` +
+      yearPrune(column, `'${dateFrom}'`, `DATEADD(day, 1, '${dateTo}')`)
+    );
   }
-  return defaultClause;
+  return defaultClause + yearPrune(column, defaultBounds.lower, defaultBounds.upper);
 }
 
 /**
@@ -187,11 +201,19 @@ function dateRangeClausePrevYear(
   dateFrom: string | null,
   dateTo: string | null,
   defaultClause: string,
+  defaultBounds: YearBounds,
 ): string {
   if (dateFrom != null && dateTo != null) {
-    return `${column} >= DATEADD(year, -1, '${dateFrom}') AND ${column} < DATEADD(day, 1, DATEADD(year, -1, '${dateTo}'))`;
+    return (
+      `${column} >= DATEADD(year, -1, '${dateFrom}') AND ${column} < DATEADD(day, 1, DATEADD(year, -1, '${dateTo}'))` +
+      yearPrune(
+        column,
+        `DATEADD(year, -1, '${dateFrom}')`,
+        `DATEADD(day, 1, DATEADD(year, -1, '${dateTo}'))`,
+      )
+    );
   }
-  return defaultClause;
+  return defaultClause + yearPrune(column, defaultBounds.lower, defaultBounds.upper);
 }
 
 /**
@@ -264,6 +286,7 @@ async function fetchDiscountOverallRaw(
     dateFrom,
     dateTo,
     `TRHISLEMTARIHI >= DATEADD(day, -30, ${sqlNow()}) AND TRHISLEMTARIHI < DATEADD(day, 1, ${sqlNow()})`,
+    { lower: `DATEADD(day, -30, ${sqlNow()})`, upper: `DATEADD(day, 1, ${sqlNow()})` },
   );
   const sql = `
     SELECT
@@ -334,6 +357,7 @@ async function fetchDiscountMonthlyTrendRaw(
     dateFrom,
     dateTo,
     `TRHISLEMTARIHI >= DATEADD(month, -12, ${sqlNow()}) AND TRHISLEMTARIHI < DATEADD(day, 1, ${sqlNow()})`,
+    { lower: `DATEADD(month, -12, ${sqlNow()})`, upper: `DATEADD(day, 1, ${sqlNow()})` },
   );
   const sql = `
     SELECT
@@ -444,12 +468,17 @@ async function fetchDiscountByBrandRaw(
     dateFrom,
     dateTo,
     `f.TRHISLEMTARIHI >= DATEADD(day, -30, ${sqlNow()}) AND f.TRHISLEMTARIHI < DATEADD(day, 1, ${sqlNow()})`,
+    { lower: `DATEADD(day, -30, ${sqlNow()})`, upper: `DATEADD(day, 1, ${sqlNow()})` },
   );
   const prevClause = dateRangeClausePrevYear(
     "f.TRHISLEMTARIHI",
     dateFrom,
     dateTo,
     `f.TRHISLEMTARIHI >= DATEADD(day, -30, DATEADD(year, -1, ${sqlNow()})) AND f.TRHISLEMTARIHI < DATEADD(day, 1, DATEADD(year, -1, ${sqlNow()}))`,
+    {
+      lower: `DATEADD(day, -30, DATEADD(year, -1, ${sqlNow()}))`,
+      upper: `DATEADD(day, 1, DATEADD(year, -1, ${sqlNow()}))`,
+    },
   );
 
   const sql = `
@@ -595,6 +624,7 @@ async function fetchDiscountTopCustomersRaw(
     dateFrom,
     dateTo,
     `f.TRHISLEMTARIHI >= DATEADD(day, -30, ${sqlNow()}) AND f.TRHISLEMTARIHI < DATEADD(day, 1, ${sqlNow()})`,
+    { lower: `DATEADD(day, -30, ${sqlNow()})`, upper: `DATEADD(day, 1, ${sqlNow()})` },
   );
   const sql = `
     SELECT
@@ -691,6 +721,7 @@ async function fetchDiscountBySegmentDimensionRaw(
     dateFrom,
     dateTo,
     `f.TRHISLEMTARIHI >= DATEADD(day, -30, ${sqlNow()}) AND f.TRHISLEMTARIHI < DATEADD(day, 1, ${sqlNow()})`,
+    { lower: `DATEADD(day, -30, ${sqlNow()})`, upper: `DATEADD(day, 1, ${sqlNow()})` },
   );
   const invoiceFilter = urunEkGrupInvoiceFilter(urunEkGrup);
   const productFilter = urunEkGrupProductJoin(urunEkGrup, "pu");

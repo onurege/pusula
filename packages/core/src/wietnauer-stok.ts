@@ -13,6 +13,7 @@ import { getProductBreakdownMeta, getRegionBreakdownMeta } from "./tenant/index.
 import { PRODUCT_BREAKDOWN_TABLES, PRODUCT_BREAKDOWN_JOIN_COLUMNS } from "./tenant/identifier.js";
 import { productBreakdownJoin } from "./tenant/product-breakdown-sql.js";
 import { regionBreakdownJoin, regionBreakdownLabelExpr } from "./tenant/region-breakdown-sql.js";
+import { factYearClause } from "./fact-year.js";
 
 const CACHE_DOMAIN = "wietnauer-stok";
 const CACHE_VERSION = "v5";
@@ -692,7 +693,7 @@ async function fetchStockRows(
       WHERE f.BYTTUR = 0
         AND f.BYTDURUM = 0
         AND f.TRHISLEMTARIHI >= ${demandWindow.startExpr}
-        AND f.TRHISLEMTARIHI < ${demandWindow.endExclusiveExpr}
+        AND f.TRHISLEMTARIHI < ${demandWindow.endExclusiveExpr}${factYearClause("f", `${demandWindow.startExpr}`, `${demandWindow.endExclusiveExpr}`)}
         ${salesDistFilter}
       GROUP BY d.LNGURUNKOD, f.LNGDISTKOD
     ),

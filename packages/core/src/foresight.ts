@@ -5,6 +5,7 @@ import { withCache } from "./cache.js";
 import { runReadOnly } from "./db.js";
 import { generate } from "./gemini.js";
 import { currentDate } from "./now.js";
+import { factYearClause } from "./fact-year.js";
 
 // Resolve repo root from this file's own location — same trick we use in
 // snapshot.ts so calendar lookup doesn't depend on cwd.
@@ -144,7 +145,7 @@ export async function getCustomerYoyWindow(
      AND g.LNGDISTKOD = u.LNGDISTKOD
     WHERE f.LNGMUSTERIKOD = ${Math.floor(customerId)}
       AND f.BYTTUR = 0 AND f.BYTDURUM = 0
-      AND f.TRHISLEMTARIHI >= '${start}'
+      AND f.TRHISLEMTARIHI >= '${start}'${factYearClause("f", `'${start}'`)}
       AND f.TRHISLEMTARIHI <= '${end}'
     GROUP BY COALESCE(g.TXTAD, u.TXTAD)
     ORDER BY ciro DESC
@@ -217,7 +218,7 @@ export async function getDroppedCategories(
        AND g.LNGDISTKOD = u.LNGDISTKOD
       WHERE f.LNGMUSTERIKOD = ${Math.floor(customerId)}
         AND f.BYTTUR = 0 AND f.BYTDURUM = 0
-        AND f.TRHISLEMTARIHI >= DATEADD(day, -${baselineDays + recentDays}, GETDATE())
+        AND f.TRHISLEMTARIHI >= DATEADD(day, -${baselineDays + recentDays}, GETDATE())${factYearClause("f", `DATEADD(day, -${baselineDays + recentDays}, GETDATE())`)}
     )
     SELECT
       urunGrubu,
@@ -282,7 +283,7 @@ export async function getCohortRecent(
         FROM dbo.TBLMSDFATURA f
         WHERE f.LNGMUSTERIKOD = m.LNGKOD
           AND f.BYTTUR = 0 AND f.BYTDURUM = 0
-          AND f.TRHISLEMTARIHI >= DATEADD(day, -30, GETDATE())
+          AND f.TRHISLEMTARIHI >= DATEADD(day, -30, GETDATE())${factYearClause("f", `DATEADD(day, -30, GETDATE())`)}
       ), 0) AS ciro30
     FROM dbo.TBLMUSTERI m
     WHERE m.LNGKOD = ${Math.floor(customerId)}
@@ -315,7 +316,7 @@ export async function getCohortRecent(
           FROM dbo.TBLMSDFATURA f
           WHERE f.LNGMUSTERIKOD = m.LNGKOD
             AND f.BYTTUR = 0 AND f.BYTDURUM = 0
-            AND f.TRHISLEMTARIHI >= DATEADD(day, -30, GETDATE())
+            AND f.TRHISLEMTARIHI >= DATEADD(day, -30, GETDATE())${factYearClause("f", `DATEADD(day, -30, GETDATE())`)}
         ), 0) BETWEEN ${tierMin} AND ${tierMax}
     ),
     cohortBuys AS (
@@ -333,7 +334,7 @@ export async function getCohortRecent(
       LEFT JOIN dbo.TBLURUNGRUP g
         ON g.TXTKOD = u.TXTURUNGRUPKOD AND g.LNGDISTKOD = u.LNGDISTKOD
       WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
-        AND f.TRHISLEMTARIHI >= DATEADD(day, -${days}, GETDATE())
+        AND f.TRHISLEMTARIHI >= DATEADD(day, -${days}, GETDATE())${factYearClause("f", `DATEADD(day, -${days}, GETDATE())`)}
       GROUP BY COALESCE(g.TXTAD, u.TXTAD), f.LNGMUSTERIKOD
     ),
     selfBuys AS (
@@ -348,7 +349,7 @@ export async function getCohortRecent(
         ON g.TXTKOD = u.TXTURUNGRUPKOD AND g.LNGDISTKOD = u.LNGDISTKOD
       WHERE f.LNGMUSTERIKOD = ${Math.floor(customerId)}
         AND f.BYTTUR = 0 AND f.BYTDURUM = 0
-        AND f.TRHISLEMTARIHI >= DATEADD(day, -${days}, GETDATE())
+        AND f.TRHISLEMTARIHI >= DATEADD(day, -${days}, GETDATE())${factYearClause("f", `DATEADD(day, -${days}, GETDATE())`)}
     ),
     cohortSize AS (
       SELECT COUNT(*) AS n FROM cohort

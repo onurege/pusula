@@ -66,6 +66,7 @@ import {
   customerBreakdownCodeExpr,
 } from "./tenant/customer-breakdown-sql.js";
 import { cityColClause, cityCacheTag } from "./auth.js";
+import { factYearClause } from "./fact-year.js";
 
 const CACHE_DOMAIN = "wietnauer-segment";
 // v5: md24 — "ek saha" boyutu yanlışlıkla TBLMUSTERIGRUP'tan besleniyordu;
@@ -310,7 +311,7 @@ async function fetchMusteriGrupSegmentRaw(win: { lower: string; upper: string },
       INNER JOIN musteri_tip mt ON mt.musteri_kod = f.LNGMUSTERIKOD
       WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
         AND f.TRHISLEMTARIHI >= ${win.lower}
-        AND f.TRHISLEMTARIHI <  ${win.upper}
+        AND f.TRHISLEMTARIHI <  ${win.upper}${factYearClause("f", `${win.lower}`, `${win.upper}`)}
       GROUP BY mt.tip_kod, mt.tip_ad, f.LNGDISTKOD
     ),
     musteri_sayi AS (
@@ -396,7 +397,7 @@ async function fetchEkSahaSegmentRaw(win: { lower: string; upper: string }, citi
       INNER JOIN musteri_tip mt ON mt.musteri_kod = f.LNGMUSTERIKOD
       WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
         AND f.TRHISLEMTARIHI >= ${win.lower}
-        AND f.TRHISLEMTARIHI <  ${win.upper}
+        AND f.TRHISLEMTARIHI <  ${win.upper}${factYearClause("f", `${win.lower}`, `${win.upper}`)}
       GROUP BY mt.tip_kod, mt.tip_ad, f.LNGDISTKOD
     ),
     musteri_sayi AS (
@@ -481,7 +482,7 @@ async function fetchGrupKirilimSegmentRaw(win: { lower: string; upper: string },
       INNER JOIN musteri_tip mt ON mt.musteri_kod = f.LNGMUSTERIKOD
       WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
         AND f.TRHISLEMTARIHI >= ${win.lower}
-        AND f.TRHISLEMTARIHI <  ${win.upper}
+        AND f.TRHISLEMTARIHI <  ${win.upper}${factYearClause("f", `${win.lower}`, `${win.upper}`)}
       GROUP BY mt.tip_kod, mt.tip_ad, f.LNGDISTKOD
     ),
     musteri_sayi AS (
@@ -583,7 +584,7 @@ async function fetchEkGrupSegmentRaw(win: { lower: string; upper: string }, citi
       INNER JOIN dbo.TBLMSDFATURA f ON f.LNGMUSTERIKOD = gm.musteri_kod
       WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
         AND f.TRHISLEMTARIHI >= ${win.lower}
-        AND f.TRHISLEMTARIHI <  ${win.upper}
+        AND f.TRHISLEMTARIHI <  ${win.upper}${factYearClause("f", `${win.lower}`, `${win.upper}`)}
       GROUP BY gm.grup_kod, f.LNGDISTKOD
     ),
     grup_sayi AS (
@@ -686,7 +687,7 @@ async function fetchCirosalSegmentRaw(win: { lower: string; upper: string }, cit
       INNER JOIN dbo.TBLMSDFATURA f ON f.LNGMUSTERIKOD = sm.musteri_kod
       WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
         AND f.TRHISLEMTARIHI >= ${win.lower}
-        AND f.TRHISLEMTARIHI <  ${win.upper}
+        AND f.TRHISLEMTARIHI <  ${win.upper}${factYearClause("f", `${win.lower}`, `${win.upper}`)}
       GROUP BY sm.segment, f.LNGDISTKOD
     ),
     segment_sayi AS (
@@ -800,7 +801,7 @@ async function fetchSegmentBrandCrossRaw(win: { lower: string; upper: string }, 
     WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
       AND m.BYTDURUM = 0
       AND f.TRHISLEMTARIHI >= ${win.lower}
-      AND f.TRHISLEMTARIHI <  ${win.upper}${cityColClause(cities, "m.TXTSEHIR")}
+      AND f.TRHISLEMTARIHI <  ${win.upper}${factYearClause("f", `${win.lower}`, `${win.upper}`)}${cityColClause(cities, "m.TXTSEHIR")}
     GROUP BY
       ISNULL(NULLIF(LTRIM(RTRIM(g.TXTAD)), ''), '(Tanımsız)'),
       ISNULL(NULLIF(LTRIM(RTRIM(m.TXTGRUPKOD)), ''), '0'),
@@ -935,7 +936,7 @@ async function fetchEkGrupIskontoRaw(win: { lower: string; upper: string }, citi
       INNER JOIN dbo.TBLMSDFATURA f ON f.LNGMUSTERIKOD = gm.musteri_kod
       WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
         AND f.TRHISLEMTARIHI >= ${win.lower}
-        AND f.TRHISLEMTARIHI <  ${win.upper}
+        AND f.TRHISLEMTARIHI <  ${win.upper}${factYearClause("f", `${win.lower}`, `${win.upper}`)}
       GROUP BY gm.grup_kod, f.LNGDISTKOD
     ),
     grup_ad AS (
@@ -1046,7 +1047,7 @@ async function fetchMusteriIskontoRaw(win: { lower: string; upper: string }, cit
     WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
       AND m.BYTDURUM = 0
       AND f.TRHISLEMTARIHI >= ${win.lower}
-      AND f.TRHISLEMTARIHI <  ${win.upper}
+      AND f.TRHISLEMTARIHI <  ${win.upper}${factYearClause("f", `${win.lower}`, `${win.upper}`)}
       AND f.DBLISKONTOTUTARI > 0${cityColClause(cities, "m.TXTSEHIR")}
     GROUP BY f.LNGMUSTERIKOD, f.LNGDISTKOD, m.TXTUNVAN, mg.grup_ad
     ORDER BY SUM(f.DBLISKONTOTUTARI) DESC

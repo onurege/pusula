@@ -33,6 +33,7 @@ import {
   type CubeFetcher,
   type CubeSyncResult,
 } from "./komuta-cube.js";
+import { factYearClause } from "./fact-year.js";
 
 /**
  * Komuta Köprüsü — CEO / Satış Direktörü ekranı için veri agregatları.
@@ -464,7 +465,7 @@ async function fetchKpis(
       FROM dbo.TBLMSDFATURA f
       ${gJoin}
       WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
-        AND f.TRHISLEMTARIHI >= DATEADD(day, ${pw.son.lower}, ${sqlNow()})
+        AND f.TRHISLEMTARIHI >= DATEADD(day, ${pw.son.lower}, ${sqlNow()})${factYearClause("f", `DATEADD(day, ${pw.son.lower}, ${sqlNow()})`)}
         AND f.TRHISLEMTARIHI <  DATEADD(day, ${pw.son.upper}, ${sqlNow()})
         ${distClause}${gWhere}
     ),
@@ -475,7 +476,7 @@ async function fetchKpis(
       FROM dbo.TBLMSDFATURA f
       ${gJoin}
       WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
-        AND f.TRHISLEMTARIHI >= DATEADD(day, ${pw.onceki.lower}, ${sqlNow()})
+        AND f.TRHISLEMTARIHI >= DATEADD(day, ${pw.onceki.lower}, ${sqlNow()})${factYearClause("f", `DATEADD(day, ${pw.onceki.lower}, ${sqlNow()})`)}
         AND f.TRHISLEMTARIHI <  DATEADD(day, ${pw.onceki.upper}, ${sqlNow()})
         ${distClause}${gWhere}
     ),
@@ -503,7 +504,7 @@ async function fetchKpis(
       LEFT JOIN dbo.TBLURUNEKSAHA ue
         ON ue.LNGURUNREF = u.LNGKOD AND ue.LNGEKSAHAKODU = 26
       WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
-        AND f.TRHISLEMTARIHI >= DATEADD(day, ${pw.son.lower}, ${sqlNow()})
+        AND f.TRHISLEMTARIHI >= DATEADD(day, ${pw.son.lower}, ${sqlNow()})${factYearClause("f", `DATEADD(day, ${pw.son.lower}, ${sqlNow()})`)}
         AND f.TRHISLEMTARIHI <  DATEADD(day, ${pw.son.upper}, ${sqlNow()})
         ${distClause}${gWhereU}
     ),
@@ -523,7 +524,7 @@ async function fetchKpis(
       LEFT JOIN dbo.TBLURUNEKSAHA ue
         ON ue.LNGURUNREF = u.LNGKOD AND ue.LNGEKSAHAKODU = 26
       WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
-        AND f.TRHISLEMTARIHI >= DATEADD(day, ${pw.onceki.lower}, ${sqlNow()})
+        AND f.TRHISLEMTARIHI >= DATEADD(day, ${pw.onceki.lower}, ${sqlNow()})${factYearClause("f", `DATEADD(day, ${pw.onceki.lower}, ${sqlNow()})`)}
         AND f.TRHISLEMTARIHI <  DATEADD(day, ${pw.onceki.upper}, ${sqlNow()})
         ${distClause}${gWhereU}
     ),
@@ -540,7 +541,7 @@ async function fetchKpis(
       LEFT JOIN dbo.TBLURUNGRUP g
         ON g.TXTKOD = u.TXTURUNGRUPKOD
       WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
-        AND f.TRHISLEMTARIHI >= DATEADD(day, ${pw.son.lower}, ${sqlNow()})
+        AND f.TRHISLEMTARIHI >= DATEADD(day, ${pw.son.lower}, ${sqlNow()})${factYearClause("f", `DATEADD(day, ${pw.son.lower}, ${sqlNow()})`)}
         AND f.TRHISLEMTARIHI <  DATEADD(day, ${pw.son.upper}, ${sqlNow()})
         ${distClause}${gWhereU}
       GROUP BY COALESCE(g.TXTAD, u.TXTAD)
@@ -558,7 +559,7 @@ async function fetchKpis(
        AND d.LNGDISTKOD = f.LNGDISTKOD
       ${gDetayJoin}
       WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
-        AND f.TRHISLEMTARIHI >= DATEADD(day, ${pw.son.lower}, ${sqlNow()})
+        AND f.TRHISLEMTARIHI >= DATEADD(day, ${pw.son.lower}, ${sqlNow()})${factYearClause("f", `DATEADD(day, ${pw.son.lower}, ${sqlNow()})`)}
         AND f.TRHISLEMTARIHI <  DATEADD(day, ${pw.son.upper}, ${sqlNow()})
         ${distClause}${gWhereU}
     )
@@ -758,7 +759,7 @@ async function fetchRegions(
       INNER JOIN dbo.TBLMUSTERI m ON m.LNGKOD = f.LNGMUSTERIKOD
       ${joins}
       WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
-        AND f.TRHISLEMTARIHI >= DATEADD(day, ${pw.son.lower}, ${sqlNow()})
+        AND f.TRHISLEMTARIHI >= DATEADD(day, ${pw.son.lower}, ${sqlNow()})${factYearClause("f", `DATEADD(day, ${pw.son.lower}, ${sqlNow()})`)}
         AND f.TRHISLEMTARIHI <  DATEADD(day, ${pw.son.upper}, ${sqlNow()})
         AND m.TXTSEHIR IS NOT NULL
         ${distClause}
@@ -772,7 +773,7 @@ async function fetchRegions(
       INNER JOIN dbo.TBLMUSTERI m ON m.LNGKOD = f.LNGMUSTERIKOD
       ${joins}
       WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
-        AND f.TRHISLEMTARIHI >= DATEADD(day, ${pw.yoy.lower}, ${sqlNow()})
+        AND f.TRHISLEMTARIHI >= DATEADD(day, ${pw.yoy.lower}, ${sqlNow()})${factYearClause("f", `DATEADD(day, ${pw.yoy.lower}, ${sqlNow()})`)}
         AND f.TRHISLEMTARIHI <  DATEADD(day, ${pw.yoy.upper}, ${sqlNow()})
         AND m.TXTSEHIR IS NOT NULL
         ${distClause}
@@ -904,7 +905,7 @@ async function fetchChannels(
     ${joins}
     WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
       AND m.BYTDURUM = 0
-      AND f.TRHISLEMTARIHI >= DATEADD(day, ${pw.son.lower}, ${sqlNow()})
+      AND f.TRHISLEMTARIHI >= DATEADD(day, ${pw.son.lower}, ${sqlNow()})${factYearClause("f", `DATEADD(day, ${pw.son.lower}, ${sqlNow()})`)}
       AND f.TRHISLEMTARIHI <  DATEADD(day, ${pw.son.upper}, ${sqlNow()})
       ${distClause}
     GROUP BY ISNULL(NULLIF(LTRIM(RTRIM(g.TXTAD)), ''), '(Grupsuz)')
@@ -921,7 +922,7 @@ async function fetchChannels(
     ${joins}
     WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
       AND m.BYTDURUM = 0
-      AND f.TRHISLEMTARIHI >= DATEADD(day, ${pw.son.lower}, ${sqlNow()})
+      AND f.TRHISLEMTARIHI >= DATEADD(day, ${pw.son.lower}, ${sqlNow()})${factYearClause("f", `DATEADD(day, ${pw.son.lower}, ${sqlNow()})`)}
       AND f.TRHISLEMTARIHI <  DATEADD(day, ${pw.son.upper}, ${sqlNow()})
       ${distClause}
   `;
@@ -971,7 +972,7 @@ async function fetchChannelMonthly(unit: ValueUnit, distClause: string, cq: Cube
       ${joins}
       WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
         AND m.BYTDURUM = 0
-        AND f.TRHISLEMTARIHI >= DATEADD(month, -12, ${sqlNow()})
+        AND f.TRHISLEMTARIHI >= DATEADD(month, -12, ${sqlNow()})${factYearClause("f", `DATEADD(month, -12, ${sqlNow()})`)}
         ${distClause}
     ),
     top_kanal AS (
@@ -1045,7 +1046,7 @@ async function fetchChannelByCustomerType(unit: ValueUnit, distClause: string, c
       ${joins}
       WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
         AND m.BYTDURUM = 0
-        AND f.TRHISLEMTARIHI >= DATEADD(month, -12, ${sqlNow()})
+        AND f.TRHISLEMTARIHI >= DATEADD(month, -12, ${sqlNow()})${factYearClause("f", `DATEADD(month, -12, ${sqlNow()})`)}
         ${distClause}
     ),
     top_kanal AS (
@@ -1103,7 +1104,7 @@ async function fetchMonthlyTrend(unit: ValueUnit, distClause: string, cq: CubeQ 
     FROM dbo.TBLMSDFATURA f
     ${joins}
     WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
-      AND f.TRHISLEMTARIHI >= DATEADD(month, -24, ${sqlNow()})
+      AND f.TRHISLEMTARIHI >= DATEADD(month, -24, ${sqlNow()})${factYearClause("f", `DATEADD(month, -24, ${sqlNow()})`)}
       ${distClause}
     GROUP BY DATEPART(year, f.TRHISLEMTARIHI), DATEPART(month, f.TRHISLEMTARIHI)
     ORDER BY yil, ay
@@ -1293,7 +1294,7 @@ async function fetchPeriodScales(
         SUM(CASE WHEN f.TRHISLEMTARIHI >= DATEADD(day, ${pw.twoYr.lower}, ${sqlNow()}) AND f.TRHISLEMTARIHI < DATEADD(day, ${pw.twoYr.upper}, ${sqlNow()}) THEN f.DBLNETTUTAR ELSE 0 END) AS iki_yil_fat
       FROM dbo.TBLMSDFATURA f
       WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
-        AND f.TRHISLEMTARIHI >= DATEADD(day, -${outer}, ${sqlNow()})
+        AND f.TRHISLEMTARIHI >= DATEADD(day, -${outer}, ${sqlNow()})${factYearClause("f", `DATEADD(day, -${outer}, ${sqlNow()})`)}
         AND f.TRHISLEMTARIHI <  DATEADD(day, 1, ${sqlNow()})
         ${distClause}
     ),
@@ -1310,7 +1311,7 @@ async function fetchPeriodScales(
        AND d.LNGFATURAKOD = f.LNGBELGEKOD
        AND d.LNGDISTKOD = f.LNGDISTKOD
       WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
-        AND f.TRHISLEMTARIHI >= DATEADD(day, -${outer}, ${sqlNow()})
+        AND f.TRHISLEMTARIHI >= DATEADD(day, -${outer}, ${sqlNow()})${factYearClause("f", `DATEADD(day, -${outer}, ${sqlNow()})`)}
         AND f.TRHISLEMTARIHI <  DATEADD(day, 1, ${sqlNow()})
         ${distClause}
     )
@@ -1427,7 +1428,7 @@ async function fetchMatrix(
         ON g.TXTKOD = u.TXTURUNGRUPKOD
       ${eksahaJoin}
       WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
-        AND f.TRHISLEMTARIHI >= DATEADD(day, -${pw.outerScanDays}, ${sqlNow()})
+        AND f.TRHISLEMTARIHI >= DATEADD(day, -${pw.outerScanDays}, ${sqlNow()})${factYearClause("f", `DATEADD(day, -${pw.outerScanDays}, ${sqlNow()})`)}
         AND f.TRHISLEMTARIHI <  DATEADD(day, 1, ${sqlNow()})
         AND COALESCE(g.TXTAD, u.TXTAD) IS NOT NULL
         ${distClause}
@@ -1549,7 +1550,7 @@ async function fetchHeatmap(
        AND dd.LNGDISTKOD = f.LNGDISTKOD
       ${topBolgeUrunJoin}
       WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
-        AND f.TRHISLEMTARIHI >= DATEADD(day, ${pw.son.lower}, ${sqlNow()})
+        AND f.TRHISLEMTARIHI >= DATEADD(day, ${pw.son.lower}, ${sqlNow()})${factYearClause("f", `DATEADD(day, ${pw.son.lower}, ${sqlNow()})`)}
         AND f.TRHISLEMTARIHI <  DATEADD(day, ${pw.son.upper}, ${sqlNow()})
         ${distClause}
       GROUP BY dg.bolge, dg.bolgeKod
@@ -1569,7 +1570,7 @@ async function fetchHeatmap(
       LEFT JOIN dbo.TBLURUNGRUP g
         ON g.TXTKOD = u.TXTURUNGRUPKOD
       WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
-        AND f.TRHISLEMTARIHI >= DATEADD(day, ${pw.son.lower}, ${sqlNow()})
+        AND f.TRHISLEMTARIHI >= DATEADD(day, ${pw.son.lower}, ${sqlNow()})${factYearClause("f", `DATEADD(day, ${pw.son.lower}, ${sqlNow()})`)}
         AND f.TRHISLEMTARIHI <  DATEADD(day, ${pw.son.upper}, ${sqlNow()})
         AND COALESCE(g.TXTAD, u.TXTAD) IS NOT NULL
         ${distClause}
@@ -1613,7 +1614,7 @@ async function fetchHeatmap(
           (f.TRHISLEMTARIHI >= DATEADD(day, ${pw.son.lower}, ${sqlNow()})  AND f.TRHISLEMTARIHI < DATEADD(day, ${pw.son.upper}, ${sqlNow()}))
           OR
           (f.TRHISLEMTARIHI >= DATEADD(day, ${pw.yoy.lower}, ${sqlNow()}) AND f.TRHISLEMTARIHI < DATEADD(day, ${pw.yoy.upper}, ${sqlNow()}))
-        )
+        )${factYearClause("f", `DATEADD(day, ${pw.yoy.lower}, ${sqlNow()})`, `DATEADD(day, ${pw.son.upper}, ${sqlNow()})`)}
         AND dg2.bolgeKod IN (SELECT bolgeKod FROM top_bolge)
         ${distClause}
       GROUP BY dg2.bolgeKod, ISNULL(tgk.grup, N'Diğer')
@@ -1705,7 +1706,7 @@ async function fetchTopReps(
     LEFT JOIN dbo.TBLDIST d ON d.LNGKOD = st.LNGDISTKOD
     ${joins9le}
     WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
-      AND f.TRHISLEMTARIHI >= DATEADD(day, ${pw.son.lower}, ${sqlNow()})
+      AND f.TRHISLEMTARIHI >= DATEADD(day, ${pw.son.lower}, ${sqlNow()})${factYearClause("f", `DATEADD(day, ${pw.son.lower}, ${sqlNow()})`)}
       AND f.TRHISLEMTARIHI <  DATEADD(day, ${pw.son.upper}, ${sqlNow()})
       AND st.TXTSTAD IS NOT NULL
       ${distClause}
@@ -1760,7 +1761,7 @@ async function fetchTopDists(
     ${joins9le}
     WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
       AND d.BYTDURUM = 0
-      AND f.TRHISLEMTARIHI >= DATEADD(day, ${pw.son.lower}, ${sqlNow()})
+      AND f.TRHISLEMTARIHI >= DATEADD(day, ${pw.son.lower}, ${sqlNow()})${factYearClause("f", `DATEADD(day, ${pw.son.lower}, ${sqlNow()})`)}
       AND f.TRHISLEMTARIHI <  DATEADD(day, ${pw.son.upper}, ${sqlNow()})
       ${distClause}
     GROUP BY d.TXTAD, d.TXTGRUP
@@ -1855,7 +1856,7 @@ async function fetchPortfolio(
     LEFT JOIN dbo.TBLURUNGRUP g
       ON g.TXTKOD = u.TXTURUNGRUPKOD
     WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
-      AND f.TRHISLEMTARIHI >= DATEADD(day, -${pw.outerScanDays}, ${sqlNow()})
+      AND f.TRHISLEMTARIHI >= DATEADD(day, -${pw.outerScanDays}, ${sqlNow()})${factYearClause("f", `DATEADD(day, -${pw.outerScanDays}, ${sqlNow()})`)}
       AND f.TRHISLEMTARIHI <  DATEADD(day, 1, ${sqlNow()})
       AND COALESCE(g.TXTAD, u.TXTAD) IS NOT NULL
       ${distClause}
@@ -1938,7 +1939,7 @@ async function fetchCustomerTypeBrand(
       ${customerBreakdownJoin(kirilimMeta)}
       WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
         AND m.BYTDURUM = 0
-        AND f.TRHISLEMTARIHI >= DATEADD(day, ${pw.son.lower}, ${sqlNow()})
+        AND f.TRHISLEMTARIHI >= DATEADD(day, ${pw.son.lower}, ${sqlNow()})${factYearClause("f", `DATEADD(day, ${pw.son.lower}, ${sqlNow()})`)}
         AND f.TRHISLEMTARIHI <  DATEADD(day, ${pw.son.upper}, ${sqlNow()})
         ${distClause}
     )

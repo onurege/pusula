@@ -30,6 +30,7 @@ import { productBreakdownJoin, productBreakdownTableSql } from "./tenant/product
 import { fileURLToPath } from "node:url";
 import { cityFactClause, cityCacheTag } from "./auth.js";
 import { computeVisitOrderRisk, type VisitOrderRiskCfg } from "./map.js";
+import { factYearClause } from "./fact-year.js";
 
 const CACHE_DOMAIN = "wietnauer-aktivasyon";
 // v4: cache-key scope fragmentation düzeltmesi (VYK-01) — MSSQL fetcher'lar
@@ -154,14 +155,14 @@ async function fetchActiveCustomers90dRaw(cities?: string[] | null): Promise<Act
       SELECT DISTINCT f.LNGMUSTERIKOD AS musteri_id, f.LNGDISTKOD AS dist_id
       FROM dbo.TBLMSDFATURA f
       WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
-        AND f.TRHISLEMTARIHI >= DATEADD(day, -90, ${sqlNow()})
+        AND f.TRHISLEMTARIHI >= DATEADD(day, -90, ${sqlNow()})${factYearClause("f", `DATEADD(day, -90, ${sqlNow()})`)}
         AND f.TRHISLEMTARIHI <  DATEADD(day, 1, ${sqlNow()})${cityFactClause(cities)}
     ),
     onceki AS (
       SELECT DISTINCT f.LNGMUSTERIKOD AS musteri_id, f.LNGDISTKOD AS dist_id
       FROM dbo.TBLMSDFATURA f
       WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
-        AND f.TRHISLEMTARIHI >= DATEADD(day, -180, ${sqlNow()})
+        AND f.TRHISLEMTARIHI >= DATEADD(day, -180, ${sqlNow()})${factYearClause("f", `DATEADD(day, -180, ${sqlNow()})`)}
         AND f.TRHISLEMTARIHI <  DATEADD(day, -90, ${sqlNow()})${cityFactClause(cities)}
     ),
     combos AS (
@@ -239,7 +240,7 @@ async function fetchSilentCustomersRaw(cities?: string[] | null): Promise<Silent
       SELECT DISTINCT f.LNGMUSTERIKOD AS musteri_id
       FROM dbo.TBLMSDFATURA f
       WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
-        AND f.TRHISLEMTARIHI >= DATEADD(day, -90, ${sqlNow()})
+        AND f.TRHISLEMTARIHI >= DATEADD(day, -90, ${sqlNow()})${factYearClause("f", `DATEADD(day, -90, ${sqlNow()})`)}
         AND f.TRHISLEMTARIHI <  DATEADD(day, 1, ${sqlNow()})${cityFactClause(cities)}
     ),
     onceki_90 AS (
@@ -253,14 +254,14 @@ async function fetchSilentCustomersRaw(cities?: string[] | null): Promise<Silent
          FROM dbo.TBLMSDFATURA f2
          WHERE f2.LNGMUSTERIKOD = f.LNGMUSTERIKOD
            AND f2.BYTTUR = 0 AND f2.BYTDURUM = 0
-           AND f2.TRHISLEMTARIHI >= DATEADD(day, -180, ${sqlNow()})
+           AND f2.TRHISLEMTARIHI >= DATEADD(day, -180, ${sqlNow()})${factYearClause("f2", `DATEADD(day, -180, ${sqlNow()})`)}
            AND f2.TRHISLEMTARIHI <  DATEADD(day, -90, ${sqlNow()})
          GROUP BY f2.LNGDISTKOD
          ORDER BY SUM(f2.DBLNETTUTAR) DESC
         ) AS dist_id
       FROM dbo.TBLMSDFATURA f
       WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
-        AND f.TRHISLEMTARIHI >= DATEADD(day, -180, ${sqlNow()})
+        AND f.TRHISLEMTARIHI >= DATEADD(day, -180, ${sqlNow()})${factYearClause("f", `DATEADD(day, -180, ${sqlNow()})`)}
         AND f.TRHISLEMTARIHI <  DATEADD(day, -90, ${sqlNow()})${cityFactClause(cities)}
       GROUP BY f.LNGMUSTERIKOD
     ),
@@ -287,7 +288,7 @@ async function fetchSilentCustomersRaw(cities?: string[] | null): Promise<Silent
       INNER JOIN dbo.TBLURUN u ON u.LNGKOD = d.LNGURUNKOD
       ${productBreakdownJoin(productMeta)}
       WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
-        AND f.TRHISLEMTARIHI >= DATEADD(day, -180, ${sqlNow()})
+        AND f.TRHISLEMTARIHI >= DATEADD(day, -180, ${sqlNow()})${factYearClause("f", `DATEADD(day, -180, ${sqlNow()})`)}
         AND f.TRHISLEMTARIHI <  DATEADD(day, -90, ${sqlNow()})
       GROUP BY sx.musteri_id, b.TXTAD
     )
@@ -393,7 +394,7 @@ async function fetchStrategicBrandSilenceRaw(
       INNER JOIN dbo.TBLURUN u ON u.LNGKOD = d.LNGURUNKOD
       INNER JOIN strat b ON b.TXTKOD = u.${productMeta.joinColumn}
       WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
-        AND f.TRHISLEMTARIHI >= DATEADD(day, -90, ${sqlNow()})
+        AND f.TRHISLEMTARIHI >= DATEADD(day, -90, ${sqlNow()})${factYearClause("f", `DATEADD(day, -90, ${sqlNow()})`)}
         AND f.TRHISLEMTARIHI <  DATEADD(day, 1, ${sqlNow()})${cityFactClause(cities)}
     ),
     toplam AS (
@@ -410,7 +411,7 @@ async function fetchStrategicBrandSilenceRaw(
       INNER JOIN dbo.TBLURUN u ON u.LNGKOD = d.LNGURUNKOD
       INNER JOIN strat b ON b.TXTKOD = u.${productMeta.joinColumn}
       WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
-        AND f.TRHISLEMTARIHI >= DATEADD(day, -180, ${sqlNow()})
+        AND f.TRHISLEMTARIHI >= DATEADD(day, -180, ${sqlNow()})${factYearClause("f", `DATEADD(day, -180, ${sqlNow()})`)}
         AND f.TRHISLEMTARIHI <  DATEADD(day, 1, ${sqlNow()})${cityFactClause(cities)}
     )
     SELECT

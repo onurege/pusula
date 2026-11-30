@@ -29,6 +29,7 @@ import {
   type WalletGapItem,
   type PeerCrossSellItem,
 } from "./reorder-v2.js";
+import { factYearClause } from "./fact-year.js";
 
 // v2 saf sınıflandırma/skorlama fonksiyonları + tipleri RE-EXPORT edilir —
 // bkz. `reorder-v2.ts` dosya-üstü notu (dosya-boyutu hijyeni için ayrıldı,
@@ -200,7 +201,7 @@ async function fetchProductHistory(
     INNER JOIN dbo.TBLURUN u ON u.LNGKOD = d.LNGURUNKOD AND u.BYTDURUM = 0
     WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
       AND f.LNGMUSTERIKOD = ${custKod}
-      AND f.TRHISLEMTARIHI >= DATEADD(day, -${HISTORY_WINDOW_DAYS}, ${sqlNow()})
+      AND f.TRHISLEMTARIHI >= DATEADD(day, -${HISTORY_WINDOW_DAYS}, ${sqlNow()})${factYearClause("f", `DATEADD(day, -${HISTORY_WINDOW_DAYS}, ${sqlNow()})`)}
       AND f.TRHISLEMTARIHI <  DATEADD(day, 1, ${sqlNow()})${scopeClause}
     GROUP BY d.LNGURUNKOD
   `;
@@ -266,7 +267,7 @@ async function fetchCrossSell(
       WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
         AND f.LNGMUSTERIKOD <> ${custKod}
         AND d.LNGURUNKOD IN (${ownedList})
-        AND f.TRHISLEMTARIHI >= DATEADD(day, -${CROSS_SELL_WINDOW_DAYS}, ${sqlNow()})
+        AND f.TRHISLEMTARIHI >= DATEADD(day, -${CROSS_SELL_WINDOW_DAYS}, ${sqlNow()})${factYearClause("f", `DATEADD(day, -${CROSS_SELL_WINDOW_DAYS}, ${sqlNow()})`)}
         AND f.TRHISLEMTARIHI <  DATEADD(day, 1, ${sqlNow()})${scopeClause}
     ),
     pairs AS (

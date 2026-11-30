@@ -35,6 +35,7 @@ import { fileURLToPath } from "node:url";
 import { runReadOnly } from "./db.js";
 import { getLocalDb } from "./local-db.js";
 import { sqlNow } from "./now.js";
+import { factYearClause } from "./fact-year.js";
 import { getTenantConfig, getCustomerBreakdownMeta, getProductBreakdownMeta, getRegionBreakdownMeta } from "./tenant/index.js";
 import {
   customerBreakdownJoin,
@@ -413,7 +414,7 @@ export async function syncKomutaCube(
   const base = "f.BYTTUR = 0 AND f.BYTDURUM = 0";
   const invTotal = Number(
     (
-      await runReadOnly(`SELECT COUNT_BIG(*) n FROM dbo.TBLMSDFATURA f WHERE ${base} AND f.TRHISLEMTARIHI >= CAST('${iso(baseSec)}' AS DATE)`, {
+      await runReadOnly(`SELECT COUNT_BIG(*) n FROM dbo.TBLMSDFATURA f WHERE ${base} AND f.TRHISLEMTARIHI >= CAST('${iso(baseSec)}' AS DATE)${factYearClause("f", `CAST('${iso(baseSec)}' AS DATE)`)}`, {
         limit: 1,
         timeoutMs: 120_000,
       })
@@ -505,8 +506,12 @@ export async function syncKomutaCube(
   let invoiceCount = 0;
   for (let s = baseSec; s <= nowDbSec; s += chunkDays * DAY) {
     const e = s + chunkDays * DAY;
+    const lowerExpr = `CAST('${iso(s)}' AS DATE)`;
+    const upperExpr = e > nowDbSec ? undefined : `CAST('${iso(e)}' AS DATE)`;
     const range =
-      `f.TRHISLEMTARIHI >= CAST('${iso(s)}' AS DATE)` + (e > nowDbSec ? "" : ` AND f.TRHISLEMTARIHI < CAST('${iso(e)}' AS DATE)`);
+      `f.TRHISLEMTARIHI >= ${lowerExpr}` +
+      (upperExpr ? ` AND f.TRHISLEMTARIHI < ${upperExpr}` : "") +
+      factYearClause("f", lowerExpr, upperExpr);
     const A: Sinks = { R: new Agg(4, 5), P: new Agg(3, 3), L: new Agg(5, 3), B: new Agg(5, 3), C: new Agg(3, 0) };
     const inv = await runReadOnly(`WITH ${fi(range)}, ${li} SELECT ${invCols} FROM fi ${liJoin} GROUP BY ${invGroup}`, {
       limit: 50_000_000,

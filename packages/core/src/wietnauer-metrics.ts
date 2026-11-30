@@ -15,6 +15,7 @@ import { getProductBreakdownMeta } from "./tenant/index.js";
 import { productBreakdownJoin } from "./tenant/product-breakdown-sql.js";
 import { cityFactClause, cityColClause, cityCacheTag } from "./auth.js";
 import { volumeUnitExpr } from "./volume.js";
+import { factYearClause } from "./fact-year.js";
 
 const CACHE_DOMAIN = "wietnauer";
 // v3: 30g pencerede ÜST SINIR eksikti — Wietnauer DB'de DEMO_DATE'in ötesine
@@ -149,7 +150,7 @@ async function fetchTopDistributors(
     LEFT JOIN dbo.TBLDISTEKGRUP dg ON dg.TXTKOD = dst.TXTEKGRUP
     WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
       AND f.TRHISLEMTARIHI >= ${win.lower}
-      AND f.TRHISLEMTARIHI <  ${win.upper}${cityFactClause(cities)}
+      AND f.TRHISLEMTARIHI <  ${win.upper}${factYearClause("f", `${win.lower}`, `${win.upper}`)}${cityFactClause(cities)}
     GROUP BY f.LNGDISTKOD, dst.TXTAD, dg.TXTAD
     ORDER BY SUM(f.DBLNETTUTAR) DESC
   `;
@@ -177,7 +178,7 @@ async function fetchTopDistributors(
       ON ue.LNGURUNREF = u.LNGKOD AND ue.LNGEKSAHAKODU = 26
     WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
       AND f.TRHISLEMTARIHI >= ${win.lower}
-      AND f.TRHISLEMTARIHI <  ${win.upper}${cityFactClause(cities)}
+      AND f.TRHISLEMTARIHI <  ${win.upper}${factYearClause("f", `${win.lower}`, `${win.upper}`)}${cityFactClause(cities)}
     GROUP BY f.LNGDISTKOD
   `;
   const [salesRes, custRes, hacimRes] = await Promise.all([
@@ -260,7 +261,7 @@ async function fetchBrands(
     ${productBreakdownJoin(productMeta)}
     WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
       AND f.TRHISLEMTARIHI >= ${win.lower}
-      AND f.TRHISLEMTARIHI <  ${win.upper}${cityFactClause(cities)}
+      AND f.TRHISLEMTARIHI <  ${win.upper}${factYearClause("f", `${win.lower}`, `${win.upper}`)}${cityFactClause(cities)}
     GROUP BY b.TXTKOD, b.TXTAD, f.LNGDISTKOD
     ORDER BY SUM(d.DBLNETFIYAT) DESC
   `;
@@ -356,7 +357,7 @@ async function fetchDiscountKpi(
       FROM dbo.TBLMSDFATURA
       WHERE BYTTUR = 0 AND BYTDURUM = 0
         AND TRHISLEMTARIHI >= ${win.lower}
-        AND TRHISLEMTARIHI <  ${win.upper}${cityFactClause(cities, "LNGMUSTERIKOD")}
+        AND TRHISLEMTARIHI <  ${win.upper}${factYearClause("TBLMSDFATURA", `${win.lower}`, `${win.upper}`)}${cityFactClause(cities, "LNGMUSTERIKOD")}
       GROUP BY LNGDISTKOD
     ),
     hacimq AS (
@@ -372,7 +373,7 @@ async function fetchDiscountKpi(
         ON ue.LNGURUNREF = u.LNGKOD AND ue.LNGEKSAHAKODU = 26
       WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
         AND f.TRHISLEMTARIHI >= ${win.lower}
-        AND f.TRHISLEMTARIHI <  ${win.upper}${cityFactClause(cities)}
+        AND f.TRHISLEMTARIHI <  ${win.upper}${factYearClause("f", `${win.lower}`, `${win.upper}`)}${cityFactClause(cities)}
       GROUP BY f.LNGDISTKOD
     )
     SELECT

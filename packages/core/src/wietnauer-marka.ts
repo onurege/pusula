@@ -26,6 +26,7 @@ import { getProductBreakdownMeta } from "./tenant/index.js";
 import { productBreakdownJoin } from "./tenant/product-breakdown-sql.js";
 import { foldOther, sumBy } from "./fold-other.js";
 import { cityFactClause, cityCacheTag } from "./auth.js";
+import { factYearClause } from "./fact-year.js";
 
 const CACHE_DOMAIN = "wietnauer-marka";
 // v3: cache-key scope fragmentation düzeltmesi (VYK-01) — dist filtresi
@@ -188,7 +189,7 @@ async function fetchBrandPortfolioRaw(win: { lower: string; upper: string }, cit
     ${productBreakdownJoin({ table: brandTable, joinColumn: joinCol, labelColumn: "TXTAD" })}
     WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
       AND f.TRHISLEMTARIHI >= ${win.lower}
-      AND f.TRHISLEMTARIHI <  ${win.upper}${cityFactClause(cities)}
+      AND f.TRHISLEMTARIHI <  ${win.upper}${factYearClause("f", `${win.lower}`, `${win.upper}`)}${cityFactClause(cities)}
     GROUP BY b.TXTKOD, b.TXTAD, f.LNGDISTKOD
     ORDER BY SUM(d.DBLNETFIYAT) DESC
   `;
@@ -322,7 +323,7 @@ async function fetchTopSkusRaw(win: { lower: string; upper: string }, cities?: s
     ${productBreakdownJoin({ table: brandTable, joinColumn: joinCol, labelColumn: "TXTAD" })}
     WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
       AND f.TRHISLEMTARIHI >= ${win.lower}
-      AND f.TRHISLEMTARIHI <  ${win.upper}${cityFactClause(cities)}
+      AND f.TRHISLEMTARIHI <  ${win.upper}${factYearClause("f", `${win.lower}`, `${win.upper}`)}${cityFactClause(cities)}
     GROUP BY u.LNGKOD, u.TXTAD, b.TXTAD, f.LNGDISTKOD
     ORDER BY SUM(d.DBLNETFIYAT) DESC
   `;
@@ -461,7 +462,7 @@ async function fetchBrandPenetrationRaw(win: { lower: string; upper: string }, c
     ${productBreakdownJoin({ table: brandTable, joinColumn: joinCol, labelColumn: "TXTAD" })}
     WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
       AND f.TRHISLEMTARIHI >= ${win.lower}
-      AND f.TRHISLEMTARIHI <  ${win.upper}${cityFactClause(cities)}
+      AND f.TRHISLEMTARIHI <  ${win.upper}${factYearClause("f", `${win.lower}`, `${win.upper}`)}${cityFactClause(cities)}
     GROUP BY b.TXTKOD, b.TXTAD, f.LNGDISTKOD
     ORDER BY COUNT(DISTINCT f.LNGMUSTERIKOD) DESC
   `;
@@ -486,7 +487,7 @@ async function fetchAktifMusteriToplamRaw(win: { lower: string; upper: string },
     FROM dbo.TBLMSDFATURA
     WHERE BYTTUR = 0 AND BYTDURUM = 0
       AND TRHISLEMTARIHI >= ${win.lower}
-      AND TRHISLEMTARIHI <  ${win.upper}${cityFactClause(cities, "LNGMUSTERIKOD")}
+      AND TRHISLEMTARIHI <  ${win.upper}${factYearClause("TBLMSDFATURA", `${win.lower}`, `${win.upper}`)}${cityFactClause(cities, "LNGMUSTERIKOD")}
     GROUP BY LNGDISTKOD
   `;
   const result = await runReadOnly(sql, { limit: 200 });
@@ -621,7 +622,7 @@ async function fetchStrategicBrandsDetailRaw(
       ${productBreakdownJoin({ table: brandTable, joinColumn: joinCol, labelColumn: "TXTAD" })}
       WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
         AND f.TRHISLEMTARIHI >= ${win.lower}
-        AND f.TRHISLEMTARIHI <  ${win.upper}
+        AND f.TRHISLEMTARIHI <  ${win.upper}${factYearClause("f", `${win.lower}`, `${win.upper}`)}
         AND UPPER(b.TXTAD) IN (${inList})${cityFactClause(cities)}
       GROUP BY b.TXTKOD, b.TXTAD, f.LNGDISTKOD
     ),
@@ -641,7 +642,7 @@ async function fetchStrategicBrandsDetailRaw(
       WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
         AND u.${joinCol} IN (SELECT DISTINCT marka_kod FROM marka_ozet)
         AND f.TRHISLEMTARIHI >= ${win.lower}
-        AND f.TRHISLEMTARIHI <  ${win.upper}${cityFactClause(cities)}
+        AND f.TRHISLEMTARIHI <  ${win.upper}${factYearClause("f", `${win.lower}`, `${win.upper}`)}${cityFactClause(cities)}
       GROUP BY u.${joinCol}, f.LNGDISTKOD, u.LNGKOD, u.TXTAD
     )
     SELECT
@@ -807,7 +808,7 @@ async function fetchBrand3MonthYtdRaw(cities?: string[] | null): Promise<BrandWi
     INNER JOIN dbo.TBLURUN u ON u.LNGKOD = d.LNGURUNKOD
     ${productBreakdownJoin({ table: brandTable, joinColumn: joinCol, labelColumn: "TXTAD" })}
     WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
-      AND f.TRHISLEMTARIHI >= DATEFROMPARTS(YEAR(${sqlNow()}), 1, 1)
+      AND f.TRHISLEMTARIHI >= DATEFROMPARTS(YEAR(${sqlNow()}), 1, 1)${factYearClause("f", `DATEFROMPARTS(YEAR(${sqlNow()}), 1, 1)`)}
       AND f.TRHISLEMTARIHI <  DATEADD(day, 1, ${sqlNow()})${cityFactClause(cities)}
     GROUP BY b.TXTKOD, b.TXTAD, f.LNGDISTKOD
   `;

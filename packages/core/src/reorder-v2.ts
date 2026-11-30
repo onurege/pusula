@@ -22,6 +22,7 @@ import {
   type PeerCategoryAgg,
   type PeerProductAgg,
 } from "./peer-aggregate.js";
+import { factYearClause } from "./fact-year.js";
 
 // ---------------------------------------------------------------------------
 // Sabitler
@@ -141,7 +142,7 @@ export async function fetchCustomerCategoryCiro(
     INNER JOIN dbo.TBLURUN u ON u.LNGKOD = d.LNGURUNKOD AND u.BYTDURUM = 0
     WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
       AND f.LNGMUSTERIKOD = ${custKod}
-      AND f.TRHISLEMTARIHI >= DATEADD(day, -${HISTORY_WINDOW_DAYS}, ${sqlNow()})
+      AND f.TRHISLEMTARIHI >= DATEADD(day, -${HISTORY_WINDOW_DAYS}, ${sqlNow()})${factYearClause("f", `DATEADD(day, -${HISTORY_WINDOW_DAYS}, ${sqlNow()})`)}
       AND f.TRHISLEMTARIHI <  DATEADD(day, 1, ${sqlNow()})${scopeClause}
     GROUP BY LTRIM(RTRIM(u.TXTURUNEKGRUPKOD))
   `;

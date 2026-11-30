@@ -24,6 +24,7 @@
 import { runReadOnly } from "./db.js";
 import { sqlNow } from "./now.js";
 import { getCustomerReorder } from "./reorder.js";
+import { factYearClause } from "./fact-year.js";
 
 const MAX_ROUTE_CUSTOMERS = 2000;
 const MAX_SUGGESTIONS = 10;
@@ -335,7 +336,7 @@ export async function getRepPerformance(lngStKod: number): Promise<RepPerformanc
                          THEN f.DBLNETTUTAR ELSE 0 END), 0) AS gecenAyCiro
        FROM dbo.TBLMSDFATURA f
        WHERE f.LNGSTKOD = ${repCode} AND f.BYTTUR = 0 AND f.BYTDURUM = 0
-         AND f.TRHISLEMTARIHI >= DATEADD(month, -1, DATEFROMPARTS(YEAR(${now}), MONTH(${now}), 1))
+         AND f.TRHISLEMTARIHI >= DATEADD(month, -1, DATEFROMPARTS(YEAR(${now}), MONTH(${now}), 1))${factYearClause("f", `DATEADD(month, -1, DATEFROMPARTS(YEAR(${now}), MONTH(${now}), 1))`)}
          AND f.TRHISLEMTARIHI <= ${now}`,
       { limit: 1, timeoutMs: 30_000 },
     ),

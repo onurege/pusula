@@ -27,6 +27,7 @@ import { withCache } from "./cache.js";
 import { sqlNow } from "./now.js";
 import { getTenantConfig } from "./tenant/index.js";
 import { getUserPerm } from "./user-perms.js";
+import { factYearClause } from "./fact-year.js";
 
 const DEV_JWT_SECRET_FALLBACK = "enroute-pusula-secret-change-in-production";
 const MIN_JWT_SECRET_LENGTH = 16;
@@ -458,7 +459,7 @@ export async function listTopActiveDistIds(limit = 25, days = 30): Promise<numbe
      FROM dbo.TBLMSDFATURA f
      INNER JOIN dbo.TBLDIST dist ON dist.LNGKOD = f.LNGDISTKOD AND dist.BYTDURUM = 0
      WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
-       AND f.TRHISLEMTARIHI >= DATEADD(day, -${d}, ${sqlNow()})
+       AND f.TRHISLEMTARIHI >= DATEADD(day, -${d}, ${sqlNow()})${factYearClause("f", `DATEADD(day, -${d}, ${sqlNow()})`)}
        AND f.TRHISLEMTARIHI <  DATEADD(day, 1, ${sqlNow()})
      GROUP BY f.LNGDISTKOD
      ORDER BY COUNT(*) DESC`,

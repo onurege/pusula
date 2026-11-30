@@ -30,6 +30,7 @@ import { runReadOnly } from "./db.js";
 import { sqlNow } from "./now.js";
 import { distScopeClause } from "./scope-clause.js";
 import { cachedRead, cachedWrite, makeCacheKey } from "./cache.js";
+import { factYearClause } from "./fact-year.js";
 
 // ---------------------------------------------------------------------------
 // Eşik/limit sabitleri — NAMED const, keyfi büyülü sayı yok (Faz 0 E1 — QA veto).
@@ -130,7 +131,7 @@ async function fetchPeerTotalCustomers(
      AND m.BYTDURUM = 0
      AND LTRIM(RTRIM(m.TXTEKGRUPKOD)) = N'${kod}'
     WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
-      AND f.TRHISLEMTARIHI >= DATEADD(day, -${PEER_WINDOW_DAYS}, ${sqlNow()})
+      AND f.TRHISLEMTARIHI >= DATEADD(day, -${PEER_WINDOW_DAYS}, ${sqlNow()})${factYearClause("f", `DATEADD(day, -${PEER_WINDOW_DAYS}, ${sqlNow()})`)}
       AND f.TRHISLEMTARIHI <  DATEADD(day, 1, ${sqlNow()})${scopeClause}
   `;
   const result = await runReadOnly(query, { limit: 1, timeoutMs: 30_000 });
@@ -168,7 +169,7 @@ async function fetchPeerCategoryAgg(
     INNER JOIN dbo.TBLURUN u ON u.LNGKOD = d.LNGURUNKOD AND u.BYTDURUM = 0
     INNER JOIN dbo.TBLURUNEKGRUP eg ON LTRIM(RTRIM(eg.TXTKOD)) = LTRIM(RTRIM(u.TXTURUNEKGRUPKOD))
     WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
-      AND f.TRHISLEMTARIHI >= DATEADD(day, -${PEER_WINDOW_DAYS}, ${sqlNow()})
+      AND f.TRHISLEMTARIHI >= DATEADD(day, -${PEER_WINDOW_DAYS}, ${sqlNow()})${factYearClause("f", `DATEADD(day, -${PEER_WINDOW_DAYS}, ${sqlNow()})`)}
       AND f.TRHISLEMTARIHI <  DATEADD(day, 1, ${sqlNow()})${scopeClause}
       AND LTRIM(RTRIM(eg.TXTKOD)) <> '' AND LTRIM(RTRIM(eg.TXTKOD)) NOT LIKE '0%'
       AND UPPER(LTRIM(RTRIM(eg.TXTAD))) NOT IN (N'FATURA', N'POSM', N'PAKET', N'HİZMET BEDELİ', N'RAKİP ÜRÜN', N'GAZOZ')
@@ -210,7 +211,7 @@ async function fetchPeerProductAgg(
      AND d.LNGDISTKOD = f.LNGDISTKOD
     INNER JOIN dbo.TBLURUN u ON u.LNGKOD = d.LNGURUNKOD AND u.BYTDURUM = 0
     WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
-      AND f.TRHISLEMTARIHI >= DATEADD(day, -${PEER_WINDOW_DAYS}, ${sqlNow()})
+      AND f.TRHISLEMTARIHI >= DATEADD(day, -${PEER_WINDOW_DAYS}, ${sqlNow()})${factYearClause("f", `DATEADD(day, -${PEER_WINDOW_DAYS}, ${sqlNow()})`)}
       AND f.TRHISLEMTARIHI <  DATEADD(day, 1, ${sqlNow()})${scopeClause}
     GROUP BY d.LNGURUNKOD
     HAVING COUNT(DISTINCT f.LNGMUSTERIKOD) >= ${PEER_MIN_KISI}

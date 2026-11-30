@@ -9,6 +9,7 @@ import { distFilterClause, type TenantScope } from "./auth.js";
 // (satır ~47) — tenant tarafındaki "visit-order" tier setiyle (red/orange/
 // yellow/green) çakışmasın diye alias'lanır.
 import type { RiskTier as VisitOrderRiskTier, RiskConfig } from "./tenant/types.js";
+import { factYearClause } from "./fact-year.js";
 
 /**
  * `allowedDistKods` (null → merkez, dizi → dist scope) SQLite `dist_kod`
@@ -1404,7 +1405,7 @@ export async function syncMapData(
       FROM dbo.TBLMSDFATURA AS f
       WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
         AND f.TRHISLEMTARIHI >= DATEADD(day, -30, GETDATE())
-        AND f.TRHISLEMTARIHI <  DATEADD(day, 1, GETDATE())
+        AND f.TRHISLEMTARIHI <  DATEADD(day, 1, GETDATE())${factYearClause("f", `DATEADD(day, -30, GETDATE())`, `DATEADD(day, 1, GETDATE())`)}
       GROUP BY f.LNGMUSTERIKOD
     ),
     ciro_prev_30 AS (
@@ -1414,7 +1415,7 @@ export async function syncMapData(
       FROM dbo.TBLMSDFATURA AS f
       WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
         AND f.TRHISLEMTARIHI >= DATEADD(day, -60, GETDATE())
-        AND f.TRHISLEMTARIHI <  DATEADD(day, -30, GETDATE())
+        AND f.TRHISLEMTARIHI <  DATEADD(day, -30, GETDATE())${factYearClause("f", `DATEADD(day, -60, GETDATE())`, `DATEADD(day, -30, GETDATE())`)}
       GROUP BY f.LNGMUSTERIKOD
     ),
     -- Risk skoru momentum bileşeni için: 90 günlük baseline + YoY pencere
@@ -1427,7 +1428,7 @@ export async function syncMapData(
       FROM dbo.TBLMSDFATURA AS f
       WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
         AND f.TRHISLEMTARIHI >= DATEADD(day, -90, GETDATE())
-        AND f.TRHISLEMTARIHI <  DATEADD(day, 1, GETDATE())
+        AND f.TRHISLEMTARIHI <  DATEADD(day, 1, GETDATE())${factYearClause("f", `DATEADD(day, -90, GETDATE())`, `DATEADD(day, 1, GETDATE())`)}
       GROUP BY f.LNGMUSTERIKOD
     ),
     ciro_yoy_30d AS (
@@ -1435,7 +1436,7 @@ export async function syncMapData(
       FROM dbo.TBLMSDFATURA AS f
       WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
         AND f.TRHISLEMTARIHI >= DATEADD(day, -395, GETDATE())
-        AND f.TRHISLEMTARIHI <  DATEADD(day, -365, GETDATE())
+        AND f.TRHISLEMTARIHI <  DATEADD(day, -365, GETDATE())${factYearClause("f", `DATEADD(day, -395, GETDATE())`, `DATEADD(day, -365, GETDATE())`)}
       GROUP BY f.LNGMUSTERIKOD
     ),
     -- Sepet çeşitliliği — davranışsal bileşen için.
@@ -1453,7 +1454,7 @@ export async function syncMapData(
         ON g.TXTKOD = u.TXTURUNGRUPKOD AND g.LNGDISTKOD = u.LNGDISTKOD
       WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
         AND f.TRHISLEMTARIHI >= DATEADD(day, -30, GETDATE())
-        AND f.TRHISLEMTARIHI <  DATEADD(day, 1, GETDATE())
+        AND f.TRHISLEMTARIHI <  DATEADD(day, 1, GETDATE())${factYearClause("f", `DATEADD(day, -30, GETDATE())`, `DATEADD(day, 1, GETDATE())`)}
       GROUP BY f.LNGMUSTERIKOD
     ),
     urun_grup_prev_30 AS (
@@ -1469,7 +1470,7 @@ export async function syncMapData(
         ON g.TXTKOD = u.TXTURUNGRUPKOD AND g.LNGDISTKOD = u.LNGDISTKOD
       WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
         AND f.TRHISLEMTARIHI >= DATEADD(day, -60, GETDATE())
-        AND f.TRHISLEMTARIHI <  DATEADD(day, -30, GETDATE())
+        AND f.TRHISLEMTARIHI <  DATEADD(day, -30, GETDATE())${factYearClause("f", `DATEADD(day, -60, GETDATE())`, `DATEADD(day, -30, GETDATE())`)}
       GROUP BY f.LNGMUSTERIKOD
     ),
     son_ziyaret AS (
@@ -1499,7 +1500,7 @@ export async function syncMapData(
       INNER JOIN dbo.TBLURUN AS u ON u.LNGKOD = bd.LNGURUNKOD
       WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
         AND f.TRHISLEMTARIHI >= DATEADD(day, -30, GETDATE())
-        AND f.TRHISLEMTARIHI <  DATEADD(day, 1, GETDATE())
+        AND f.TRHISLEMTARIHI <  DATEADD(day, 1, GETDATE())${factYearClause("f", `DATEADD(day, -30, GETDATE())`, `DATEADD(day, 1, GETDATE())`)}
       GROUP BY f.LNGMUSTERIKOD
     ),
     hacim_prev_30 AS (
@@ -1512,7 +1513,7 @@ export async function syncMapData(
       INNER JOIN dbo.TBLURUN AS u ON u.LNGKOD = bd.LNGURUNKOD
       WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
         AND f.TRHISLEMTARIHI >= DATEADD(day, -60, GETDATE())
-        AND f.TRHISLEMTARIHI <  DATEADD(day, -30, GETDATE())
+        AND f.TRHISLEMTARIHI <  DATEADD(day, -30, GETDATE())${factYearClause("f", `DATEADD(day, -60, GETDATE())`, `DATEADD(day, -30, GETDATE())`)}
       GROUP BY f.LNGMUSTERIKOD
     ),
     hacim_t90 AS (
@@ -1525,7 +1526,7 @@ export async function syncMapData(
       INNER JOIN dbo.TBLURUN AS u ON u.LNGKOD = bd.LNGURUNKOD
       WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
         AND f.TRHISLEMTARIHI >= DATEADD(day, -90, GETDATE())
-        AND f.TRHISLEMTARIHI <  DATEADD(day, 1, GETDATE())
+        AND f.TRHISLEMTARIHI <  DATEADD(day, 1, GETDATE())${factYearClause("f", `DATEADD(day, -90, GETDATE())`, `DATEADD(day, 1, GETDATE())`)}
       GROUP BY f.LNGMUSTERIKOD
     ),
     -- md13 — "visit-order" risk modelinin 2. sinyali ("son_ziyaret"'in
@@ -1964,7 +1965,7 @@ async function loadCustomerDetailFromMssql(
       MAX(f.TRHISLEMTARIHI)         AS sonTarih
     FROM dbo.TBLMSDFATURA AS f
     WHERE f.LNGMUSTERIKOD = ${id}
-      AND f.TRHISLEMTARIHI >= DATEADD(day, -${d}, GETDATE())
+      AND f.TRHISLEMTARIHI >= DATEADD(day, -${d}, GETDATE())${factYearClause("f", `DATEADD(day, -${d}, GETDATE())`)}
       AND f.BYTTUR  = 0
       AND f.BYTDURUM = 0
   `;
@@ -2110,7 +2111,7 @@ export async function listMapCityYoY(
       FROM dbo.TBLMSDFATURA f
       INNER JOIN dbo.TBLMUSTERI m ON m.LNGKOD = f.LNGMUSTERIKOD
       WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
-        AND f.TRHISLEMTARIHI >= DATEADD(day, -30, ${sqlNow()})
+        AND f.TRHISLEMTARIHI >= DATEADD(day, -30, ${sqlNow()})${factYearClause("f", `DATEADD(day, -30, ${sqlNow()})`)}
         AND f.TRHISLEMTARIHI <  DATEADD(day, 1, ${sqlNow()})
         AND m.TXTSEHIR IS NOT NULL AND m.TXTSEHIR <> ''
         ${distClause}
@@ -2121,7 +2122,7 @@ export async function listMapCityYoY(
       FROM dbo.TBLMSDFATURA f
       INNER JOIN dbo.TBLMUSTERI m ON m.LNGKOD = f.LNGMUSTERIKOD
       WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
-        AND f.TRHISLEMTARIHI >= DATEADD(day, -395, ${sqlNow()})
+        AND f.TRHISLEMTARIHI >= DATEADD(day, -395, ${sqlNow()})${factYearClause("f", `DATEADD(day, -395, ${sqlNow()})`)}
         AND f.TRHISLEMTARIHI <  DATEADD(day, -365, ${sqlNow()})
         AND m.TXTSEHIR IS NOT NULL AND m.TXTSEHIR <> ''
         ${distClause}

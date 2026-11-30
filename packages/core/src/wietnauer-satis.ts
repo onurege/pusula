@@ -34,6 +34,7 @@ import { runReadOnly } from "./db.js";
 import { getTenantConfig } from "./tenant/index.js";
 import { volumeUnitExpr } from "./volume.js";
 import { cityFactClause, cityCacheTag } from "./auth.js";
+import { factYearClause } from "./fact-year.js";
 
 const CACHE_DOMAIN = "wietnauer-satis";
 // v5: cache-key scope fragmentation düzeltmesi (VYK-01) — dist filtresi
@@ -250,7 +251,7 @@ async function fetchDistributorLeaderboard(
       FROM dbo.TBLMSDFATURA f
       WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
         AND f.TRHISLEMTARIHI >= ${win.curLower}
-        AND f.TRHISLEMTARIHI <  ${win.curUpper}${cityFactClause(cities)}
+        AND f.TRHISLEMTARIHI <  ${win.curUpper}${factYearClause("f", `${win.curLower}`, `${win.curUpper}`)}${cityFactClause(cities)}
       GROUP BY f.LNGDISTKOD
     ),
     prev AS (
@@ -259,7 +260,7 @@ async function fetchDistributorLeaderboard(
       FROM dbo.TBLMSDFATURA f
       WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
         AND f.TRHISLEMTARIHI >= ${win.prevLower}
-        AND f.TRHISLEMTARIHI <  ${win.prevUpper}${cityFactClause(cities)}
+        AND f.TRHISLEMTARIHI <  ${win.prevUpper}${factYearClause("f", `${win.prevLower}`, `${win.prevUpper}`)}${cityFactClause(cities)}
       GROUP BY f.LNGDISTKOD
     ),
     -- md26: dist bazında seçili pencerede hacim (70cl eşdeğer) — fatura DETAY seviyesi.
@@ -276,7 +277,7 @@ async function fetchDistributorLeaderboard(
         ON ue.LNGURUNREF = u.LNGKOD AND ue.LNGEKSAHAKODU = 26
       WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
         AND f.TRHISLEMTARIHI >= ${win.curLower}
-        AND f.TRHISLEMTARIHI <  ${win.curUpper}${cityFactClause(cities)}
+        AND f.TRHISLEMTARIHI <  ${win.curUpper}${factYearClause("f", `${win.curLower}`, `${win.curUpper}`)}${cityFactClause(cities)}
       GROUP BY f.LNGDISTKOD
     )
     SELECT
@@ -342,7 +343,7 @@ async function fetchSalesRepLeaderboard(
       FROM dbo.TBLMSDFATURA f
       WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
         AND f.TRHISLEMTARIHI >= ${win.curLower}
-        AND f.TRHISLEMTARIHI <  ${win.curUpper}
+        AND f.TRHISLEMTARIHI <  ${win.curUpper}${factYearClause("f", `${win.curLower}`, `${win.curUpper}`)}
         AND f.LNGSTKOD IS NOT NULL${cityFactClause(cities)}
       GROUP BY f.LNGSTKOD
     ),
@@ -352,7 +353,7 @@ async function fetchSalesRepLeaderboard(
       FROM dbo.TBLMSDFATURA f
       WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
         AND f.TRHISLEMTARIHI >= ${win.prevLower}
-        AND f.TRHISLEMTARIHI <  ${win.prevUpper}
+        AND f.TRHISLEMTARIHI <  ${win.prevUpper}${factYearClause("f", `${win.prevLower}`, `${win.prevUpper}`)}
         AND f.LNGSTKOD IS NOT NULL${cityFactClause(cities)}
       GROUP BY f.LNGSTKOD
     ),
@@ -372,7 +373,7 @@ async function fetchSalesRepLeaderboard(
         ON ue.LNGURUNREF = u.LNGKOD AND ue.LNGEKSAHAKODU = 26
       WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
         AND f.TRHISLEMTARIHI >= ${win.curLower}
-        AND f.TRHISLEMTARIHI <  ${win.curUpper}
+        AND f.TRHISLEMTARIHI <  ${win.curUpper}${factYearClause("f", `${win.curLower}`, `${win.curUpper}`)}
         AND f.LNGSTKOD IS NOT NULL${cityFactClause(cities)}
       GROUP BY f.LNGSTKOD
     )
@@ -441,7 +442,7 @@ async function fetchDropSizeByDist(
       FROM dbo.TBLMSDFATURA f
       WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
         AND f.TRHISLEMTARIHI >= ${win.curLower}
-        AND f.TRHISLEMTARIHI <  ${win.curUpper}${cityFactClause(cities)}
+        AND f.TRHISLEMTARIHI <  ${win.curUpper}${factYearClause("f", `${win.curLower}`, `${win.curUpper}`)}${cityFactClause(cities)}
       GROUP BY f.LNGDISTKOD
       HAVING COUNT(DISTINCT f.LNGMUSTERIKOD) >= 5
     ),
@@ -463,7 +464,7 @@ async function fetchDropSizeByDist(
         ON ue.LNGURUNREF = u.LNGKOD AND ue.LNGEKSAHAKODU = 26
       WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
         AND f.TRHISLEMTARIHI >= ${win.curLower}
-        AND f.TRHISLEMTARIHI <  ${win.curUpper}${cityFactClause(cities)}
+        AND f.TRHISLEMTARIHI <  ${win.curUpper}${factYearClause("f", `${win.curLower}`, `${win.curUpper}`)}${cityFactClause(cities)}
       GROUP BY f.LNGDISTKOD
     )
     SELECT
@@ -538,7 +539,7 @@ async function fetchNewCustomersAcquisition(cities?: string[] | null): Promise<N
       FROM dbo.TBLMSDFATURA f
       INNER JOIN yeni_musteri ym ON ym.musteri_id = f.LNGMUSTERIKOD
       WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
-        AND f.TRHISLEMTARIHI >= DATEADD(day, -90, ${sqlNow()})
+        AND f.TRHISLEMTARIHI >= DATEADD(day, -90, ${sqlNow()})${factYearClause("f", `DATEADD(day, -90, ${sqlNow()})`)}
         AND f.TRHISLEMTARIHI <  DATEADD(day, 1, ${sqlNow()})${cityFactClause(cities)}
       GROUP BY f.LNGMUSTERIKOD
     )
@@ -589,7 +590,7 @@ async function fetchAvgOrderTrend(cities?: string[] | null): Promise<AvgOrderTre
         f.DBLNETTUTAR AS net
       FROM dbo.TBLMSDFATURA f
       WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
-        AND f.TRHISLEMTARIHI >= DATEADD(month, -12, DATEFROMPARTS(YEAR(${sqlNow()}), MONTH(${sqlNow()}), 1))
+        AND f.TRHISLEMTARIHI >= DATEADD(month, -12, DATEFROMPARTS(YEAR(${sqlNow()}), MONTH(${sqlNow()}), 1))${factYearClause("f", `DATEADD(month, -12, DATEFROMPARTS(YEAR(${sqlNow()}), MONTH(${sqlNow()}), 1))`)}
         AND f.TRHISLEMTARIHI <  DATEADD(day, 1, ${sqlNow()})${cityFactClause(cities)}
     )
     SELECT

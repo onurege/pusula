@@ -17,6 +17,7 @@ import { getRegionBreakdownMeta, getTenantConfig } from "./tenant/index.js";
 import { regionBreakdownJoin, regionBreakdownLabelExpr } from "./tenant/region-breakdown-sql.js";
 import { volumePerUnitExpr, volumeUnitExpr } from "./volume.js";
 import { getWietnauerStokSnapshot, type WietnauerStockSkuRow } from "./wietnauer-stok.js";
+import { factYearClause } from "./fact-year.js";
 
 const CACHE_DOMAIN = "cockpit-foresight";
 const CACHE_VERSION = "v4";
@@ -252,7 +253,7 @@ type ForesightDataset = {
  */
 async function fetchSilentRows(cities: string[] | null | undefined): Promise<SilentCacheRow[]> {
   const win = `f.BYTTUR = 0 AND f.BYTDURUM = 0
-        AND f.TRHISLEMTARIHI >= DATEADD(day, -180, ${sqlNow()})
+        AND f.TRHISLEMTARIHI >= DATEADD(day, -180, ${sqlNow()})${factYearClause("f", `DATEADD(day, -180, ${sqlNow()})`)}
         AND f.TRHISLEMTARIHI <  DATEADD(day, -90, ${sqlNow()})`;
   const sql = `
     WITH inv AS (
@@ -276,7 +277,7 @@ async function fetchSilentRows(cities: string[] | null | undefined): Promise<Sil
         AND NOT EXISTS (
           SELECT 1 FROM dbo.TBLMSDFATURA f
           WHERE f.LNGMUSTERIKOD = c.musteri_id AND f.BYTTUR = 0 AND f.BYTDURUM = 0
-            AND f.TRHISLEMTARIHI >= DATEADD(day, -90, ${sqlNow()})
+            AND f.TRHISLEMTARIHI >= DATEADD(day, -90, ${sqlNow()})${factYearClause("f", `DATEADD(day, -90, ${sqlNow()})`)}
             AND f.TRHISLEMTARIHI <  DATEADD(day, 1, ${sqlNow()})
         )
     ),
@@ -320,7 +321,7 @@ async function fetchBaselineRows(cities: string[] | null | undefined): Promise<A
      INNER JOIN dbo.TBLURUN u ON u.LNGKOD = d.LNGURUNKOD
      LEFT JOIN dbo.TBLURUNEKSAHA ue ON ue.LNGURUNREF = u.LNGKOD AND ue.LNGEKSAHAKODU = 26
      WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
-       AND f.TRHISLEMTARIHI >= DATEADD(day, -90, ${sqlNow()})
+       AND f.TRHISLEMTARIHI >= DATEADD(day, -90, ${sqlNow()})${factYearClause("f", `DATEADD(day, -90, ${sqlNow()})`)}
        AND f.TRHISLEMTARIHI <  DATEADD(day, 1, ${sqlNow()})${cityFactClause(cities)}
      GROUP BY f.LNGDISTKOD`,
     { limit: 5_000, timeoutMs: 120_000 },
