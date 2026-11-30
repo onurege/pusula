@@ -5,6 +5,7 @@ import { getLocalDb } from "./local-db.js";
 import { canonicalProvince, loadRegionMaster, normalizeProvince } from "./tr-regions.js";
 import { getTenantConfig } from "./tenant/index.js";
 import { distFilterClause, type TenantScope } from "./auth.js";
+import { isVolumeDisabled, emptyVolumeSelect } from "./volume.js";
 // `RiskTier` ismi bu dosyada zaten eski 4-tier model için kullanılıyor
 // (satır ~47) — tenant tarafındaki "visit-order" tier setiyle (red/orange/
 // yellow/green) çakışmasın diye alias'lanır.
@@ -1491,7 +1492,7 @@ export async function syncMapData(
     -- "ciro_t90"'ın BİREBİR ikizi — aynı 3-tablo JOIN + aynı üst-sınırlı pencere
     -- deseni (probe ölçümü: her biri <1sn, sync-time, request path'te MSSQL yok).
     hacim_30 AS (
-      SELECT f.LNGMUSTERIKOD, SUM(bd.DBLMIKTAR * u.DBLLITRE) AS hacim
+      ${isVolumeDisabled() ? emptyVolumeSelect("LNGMUSTERIKOD") : `SELECT f.LNGMUSTERIKOD, SUM(bd.DBLMIKTAR * u.DBLLITRE) AS hacim
       FROM dbo.TBLMSDFATURA AS f
       INNER JOIN dbo.TBLMSDBELGEDETAY AS bd
         ON bd.LNGYIL = f.LNGYIL
@@ -1501,10 +1502,10 @@ export async function syncMapData(
       WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
         AND f.TRHISLEMTARIHI >= DATEADD(day, -30, GETDATE())
         AND f.TRHISLEMTARIHI <  DATEADD(day, 1, GETDATE())${factYearClause("f", `DATEADD(day, -30, GETDATE())`, `DATEADD(day, 1, GETDATE())`)}
-      GROUP BY f.LNGMUSTERIKOD
+      GROUP BY f.LNGMUSTERIKOD`}
     ),
     hacim_prev_30 AS (
-      SELECT f.LNGMUSTERIKOD, SUM(bd.DBLMIKTAR * u.DBLLITRE) AS hacim
+      ${isVolumeDisabled() ? emptyVolumeSelect("LNGMUSTERIKOD") : `SELECT f.LNGMUSTERIKOD, SUM(bd.DBLMIKTAR * u.DBLLITRE) AS hacim
       FROM dbo.TBLMSDFATURA AS f
       INNER JOIN dbo.TBLMSDBELGEDETAY AS bd
         ON bd.LNGYIL = f.LNGYIL
@@ -1514,10 +1515,10 @@ export async function syncMapData(
       WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
         AND f.TRHISLEMTARIHI >= DATEADD(day, -60, GETDATE())
         AND f.TRHISLEMTARIHI <  DATEADD(day, -30, GETDATE())${factYearClause("f", `DATEADD(day, -60, GETDATE())`, `DATEADD(day, -30, GETDATE())`)}
-      GROUP BY f.LNGMUSTERIKOD
+      GROUP BY f.LNGMUSTERIKOD`}
     ),
     hacim_t90 AS (
-      SELECT f.LNGMUSTERIKOD, SUM(bd.DBLMIKTAR * u.DBLLITRE) AS hacim
+      ${isVolumeDisabled() ? emptyVolumeSelect("LNGMUSTERIKOD") : `SELECT f.LNGMUSTERIKOD, SUM(bd.DBLMIKTAR * u.DBLLITRE) AS hacim
       FROM dbo.TBLMSDFATURA AS f
       INNER JOIN dbo.TBLMSDBELGEDETAY AS bd
         ON bd.LNGYIL = f.LNGYIL
@@ -1527,7 +1528,7 @@ export async function syncMapData(
       WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
         AND f.TRHISLEMTARIHI >= DATEADD(day, -90, GETDATE())
         AND f.TRHISLEMTARIHI <  DATEADD(day, 1, GETDATE())${factYearClause("f", `DATEADD(day, -90, GETDATE())`, `DATEADD(day, 1, GETDATE())`)}
-      GROUP BY f.LNGMUSTERIKOD
+      GROUP BY f.LNGMUSTERIKOD`}
     ),
     -- md13 — "visit-order" risk modelinin 2. sinyali ("son_ziyaret"'in
     -- ikizi). Sınırsız MAX (tüm zamanların son siparişi) — daysSinceLastOrder

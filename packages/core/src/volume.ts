@@ -37,3 +37,21 @@ export function volumePerUnitExpr(urun = "u", eksaha = "ue"): string {
     ISNULL(${urun}.DBLLITRE, 0) / ${volumeDivisor()}
   )`;
 }
+
+/**
+ * `VOLUME_DISABLED=1` — hacim (volume) hiç kullanılmayan kurulumlar için opt-in
+ * kapatma. Açıkken YALNIZ hacim hesaplamak için var olan sorgular MSSQL'e
+ * gönderilmez (sonuç boş/0). Varsayılan kapalı → SQL/davranış değişmez.
+ * Çağrı anında okunur (testler env'i değiştirebilsin).
+ */
+export function isVolumeDisabled(): boolean {
+  return process.env.VOLUME_DISABLED === "1";
+}
+
+/**
+ * Hacim-only CTE gövdesi yerine geçen, detay tablosuna DOKUNMAYAN boş küme:
+ * `<key>` anahtar kolonu + `hacim` (0). Tüketen LEFT JOIN + ISNULL → 0.
+ */
+export function emptyVolumeSelect(keyColumn: string): string {
+  return `SELECT CAST(NULL AS int) AS ${keyColumn}, CAST(0 AS float) AS hacim WHERE 1=0`;
+}

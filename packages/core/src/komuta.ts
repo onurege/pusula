@@ -12,6 +12,7 @@ import {
   type InflationData,
 } from "./inflation.js";
 import { currentDate, demoDate, sqlNow } from "./now.js";
+import { isVolumeDisabled } from "./volume.js";
 import { canonicalProvince, loadRegionMaster, normalizeProvince, regionForCitySync } from "./tr-regions.js";
 import { distFilterClause, cityFactClause, cityCacheTag, type TenantScope } from "./auth.js";
 import { getTenantConfig, getCustomerBreakdownMeta, getProductBreakdownMeta, getRegionBreakdownMeta } from "./tenant/index.js";
@@ -489,7 +490,7 @@ async function fetchKpis(
     -- Fallback: ek saha boşsa (701 ürün için dolu, geri kalan için yok)
     -- klasik DBLLITRE/9 hesabına düş — toplam 0 olmasın.
     miktar AS (
-      SELECT ISNULL(SUM(
+      ${isVolumeDisabled() ? "SELECT CAST(0 AS decimal(18,8)) AS adet" : `SELECT ISNULL(SUM(
         d.DBLMIKTAR * ISNULL(
           TRY_CONVERT(decimal(18,8), ue.TXTEKSAHAACIKLAMA),
           ISNULL(u.DBLLITRE, 0) / ${vd()}
@@ -506,10 +507,10 @@ async function fetchKpis(
       WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
         AND f.TRHISLEMTARIHI >= DATEADD(day, ${pw.son.lower}, ${sqlNow()})${factYearClause("f", `DATEADD(day, ${pw.son.lower}, ${sqlNow()})`)}
         AND f.TRHISLEMTARIHI <  DATEADD(day, ${pw.son.upper}, ${sqlNow()})
-        ${distClause}${gWhereU}
+        ${distClause}${gWhereU}`}
     ),
     miktar_onceki AS (
-      SELECT ISNULL(SUM(
+      ${isVolumeDisabled() ? "SELECT CAST(0 AS decimal(18,8)) AS adet" : `SELECT ISNULL(SUM(
         d.DBLMIKTAR * ISNULL(
           TRY_CONVERT(decimal(18,8), ue.TXTEKSAHAACIKLAMA),
           ISNULL(u.DBLLITRE, 0) / ${vd()}
@@ -526,7 +527,7 @@ async function fetchKpis(
       WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
         AND f.TRHISLEMTARIHI >= DATEADD(day, ${pw.onceki.lower}, ${sqlNow()})${factYearClause("f", `DATEADD(day, ${pw.onceki.lower}, ${sqlNow()})`)}
         AND f.TRHISLEMTARIHI <  DATEADD(day, ${pw.onceki.upper}, ${sqlNow()})
-        ${distClause}${gWhereU}
+        ${distClause}${gWhereU}`}
     ),
     top_grup AS (
       SELECT TOP 1

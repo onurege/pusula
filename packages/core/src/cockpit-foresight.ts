@@ -15,7 +15,7 @@ import { cityFactClause, cityCacheTag } from "./auth.js";
 import { currentDate, sqlNow } from "./now.js";
 import { getRegionBreakdownMeta, getTenantConfig } from "./tenant/index.js";
 import { regionBreakdownJoin, regionBreakdownLabelExpr } from "./tenant/region-breakdown-sql.js";
-import { volumePerUnitExpr, volumeUnitExpr } from "./volume.js";
+import { emptyVolumeSelect, isVolumeDisabled, volumePerUnitExpr, volumeUnitExpr } from "./volume.js";
 import { getWietnauerStokSnapshot, type WietnauerStockSkuRow } from "./wietnauer-stok.js";
 import { factYearClause } from "./fact-year.js";
 
@@ -282,7 +282,7 @@ async function fetchSilentRows(cities: string[] | null | undefined): Promise<Sil
         )
     ),
     vol AS (
-      SELECT s.musteri_id, SUM(${volumeUnitExpr("d", "u", "ue")}) AS hacim
+      ${isVolumeDisabled() ? emptyVolumeSelect("musteri_id") : `SELECT s.musteri_id, SUM(${volumeUnitExpr("d", "u", "ue")}) AS hacim
       FROM sessiz s
       INNER JOIN dbo.TBLMSDFATURA f ON f.LNGMUSTERIKOD = s.musteri_id
       INNER JOIN dbo.TBLMSDBELGEDETAY d
@@ -290,7 +290,7 @@ async function fetchSilentRows(cities: string[] | null | undefined): Promise<Sil
       INNER JOIN dbo.TBLURUN u ON u.LNGKOD = d.LNGURUNKOD
       LEFT JOIN dbo.TBLURUNEKSAHA ue ON ue.LNGURUNREF = u.LNGKOD AND ue.LNGEKSAHAKODU = 26
       WHERE ${win}
-      GROUP BY s.musteri_id
+      GROUP BY s.musteri_id`}
     )
     SELECT s.musteri_id AS id, s.dist_id, m.TXTUNVAN AS unvan, m.TXTSEHIR AS sehir,
            s.son_satis, s.onceki_ciro, ISNULL(v.hacim, 0) AS hacim
@@ -313,6 +313,7 @@ async function fetchSilentRows(cities: string[] | null | undefined): Promise<Sil
 
 /** Son 90g geçerli satış hacmi / 3, dist başına (silent sorgusundaki hacim kuralıyla aynı). */
 async function fetchBaselineRows(cities: string[] | null | undefined): Promise<Array<[number, number]>> {
+  if (isVolumeDisabled()) return [];
   const res = await runReadOnly(
     `SELECT f.LNGDISTKOD AS dist_id, SUM(${volumeUnitExpr("d", "u", "ue")}) AS hacim
      FROM dbo.TBLMSDFATURA f
@@ -345,6 +346,7 @@ async function fetchDistMeta(): Promise<Array<[number, DistMeta]>> {
 
 /** SKU başına birim hacim — volumeUnitExpr ile aynı kural (eksaha26 yoksa DBLLITRE/divisor). */
 async function fetchUnitVolumes(): Promise<Array<[number, number]>> {
+  if (isVolumeDisabled()) return [];
   const res = await runReadOnly(
     `SELECT u.LNGKOD AS sku_id, ${volumePerUnitExpr("u", "ue")} AS unit_volume
      FROM dbo.TBLURUN u

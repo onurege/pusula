@@ -32,7 +32,7 @@ import { withCache } from "./cache.js";
 import { sqlNow } from "./now.js";
 import { runReadOnly } from "./db.js";
 import { getTenantConfig } from "./tenant/index.js";
-import { volumeUnitExpr } from "./volume.js";
+import { volumeUnitExpr, isVolumeDisabled, emptyVolumeSelect } from "./volume.js";
 import { cityFactClause, cityCacheTag } from "./auth.js";
 import { factYearClause } from "./fact-year.js";
 
@@ -265,7 +265,7 @@ async function fetchDistributorLeaderboard(
     ),
     -- md26: dist bazında seçili pencerede hacim (70cl eşdeğer) — fatura DETAY seviyesi.
     hacimq AS (
-      SELECT f.LNGDISTKOD AS dist_id,
+      ${isVolumeDisabled() ? emptyVolumeSelect("dist_id") : `SELECT f.LNGDISTKOD AS dist_id,
              ISNULL(SUM(${volumeUnitExpr("d2", "u", "ue")}), 0) AS hacim
       FROM dbo.TBLMSDFATURA f
       INNER JOIN dbo.TBLMSDBELGEDETAY d2
@@ -278,7 +278,7 @@ async function fetchDistributorLeaderboard(
       WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
         AND f.TRHISLEMTARIHI >= ${win.curLower}
         AND f.TRHISLEMTARIHI <  ${win.curUpper}${factYearClause("f", `${win.curLower}`, `${win.curUpper}`)}${cityFactClause(cities)}
-      GROUP BY f.LNGDISTKOD
+      GROUP BY f.LNGDISTKOD`}
     )
     SELECT
       c.dist_id,
@@ -361,7 +361,7 @@ async function fetchSalesRepLeaderboard(
     -- — fatura DETAY seviyesi. distLeaderboard'daki hacimq ile birebir
     -- aynı desen, yalnız GROUP BY anahtarı LNGDISTKOD yerine LNGSTKOD.
     hacimq AS (
-      SELECT f.LNGSTKOD AS rep_id,
+      ${isVolumeDisabled() ? emptyVolumeSelect("rep_id") : `SELECT f.LNGSTKOD AS rep_id,
              ISNULL(SUM(${volumeUnitExpr("d2", "u", "ue")}), 0) AS hacim
       FROM dbo.TBLMSDFATURA f
       INNER JOIN dbo.TBLMSDBELGEDETAY d2
@@ -375,7 +375,7 @@ async function fetchSalesRepLeaderboard(
         AND f.TRHISLEMTARIHI >= ${win.curLower}
         AND f.TRHISLEMTARIHI <  ${win.curUpper}${factYearClause("f", `${win.curLower}`, `${win.curUpper}`)}
         AND f.LNGSTKOD IS NOT NULL${cityFactClause(cities)}
-      GROUP BY f.LNGSTKOD
+      GROUP BY f.LNGSTKOD`}
     )
     SELECT
       c.rep_id,
@@ -452,7 +452,7 @@ async function fetchDropSizeByDist(
     -- (farklı grain); dist_id'ye LEFT JOIN edilip stats süzgeci sonrası
     -- eşleşmeyenler zaten ana SELECT'ten (INNER JOIN stats->dist) düşer.
     hacimq AS (
-      SELECT f.LNGDISTKOD AS dist_id,
+      ${isVolumeDisabled() ? emptyVolumeSelect("dist_id") : `SELECT f.LNGDISTKOD AS dist_id,
              ISNULL(SUM(${volumeUnitExpr("d2", "u", "ue")}), 0) AS hacim
       FROM dbo.TBLMSDFATURA f
       INNER JOIN dbo.TBLMSDBELGEDETAY d2
@@ -465,7 +465,7 @@ async function fetchDropSizeByDist(
       WHERE f.BYTTUR = 0 AND f.BYTDURUM = 0
         AND f.TRHISLEMTARIHI >= ${win.curLower}
         AND f.TRHISLEMTARIHI <  ${win.curUpper}${factYearClause("f", `${win.curLower}`, `${win.curUpper}`)}${cityFactClause(cities)}
-      GROUP BY f.LNGDISTKOD
+      GROUP BY f.LNGDISTKOD`}
     )
     SELECT
       s.dist_id,

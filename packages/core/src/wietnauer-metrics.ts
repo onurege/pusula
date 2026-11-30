@@ -14,7 +14,7 @@ import { withCache } from "./cache.js";
 import { getProductBreakdownMeta } from "./tenant/index.js";
 import { productBreakdownJoin } from "./tenant/product-breakdown-sql.js";
 import { cityFactClause, cityColClause, cityCacheTag } from "./auth.js";
-import { volumeUnitExpr } from "./volume.js";
+import { volumeUnitExpr, isVolumeDisabled } from "./volume.js";
 import { factYearClause } from "./fact-year.js";
 
 const CACHE_DOMAIN = "wietnauer";
@@ -184,7 +184,9 @@ async function fetchTopDistributors(
   const [salesRes, custRes, hacimRes] = await Promise.all([
     runReadOnly(salesSql, { limit: 5_000, timeoutMs: 60_000 }),
     runReadOnly(custSql, { limit: 5_000, timeoutMs: 60_000 }),
-    runReadOnly(hacimSql, { limit: 5_000, timeoutMs: 60_000 }),
+    isVolumeDisabled()
+      ? Promise.resolve({ rows: [] as Array<Record<string, unknown>> })
+      : runReadOnly(hacimSql, { limit: 5_000, timeoutMs: 60_000 }),
   ]);
   const aktifByDist = new Map<number, number>();
   for (const r of custRes.rows) {
