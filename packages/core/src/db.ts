@@ -22,6 +22,16 @@ function poolMaxFor(lane: PoolLane): number {
   const n = Number.parseInt(raw ?? "", 10);
   return Number.isFinite(n) && n > 0 ? n : fallback;
 }
+
+// MSSQL_ACQUIRE_TIMEOUT_MS: how long a query may wait for a free pooled
+// connection. Unset → driver default (unchanged behaviour). Needed when the
+// pool is deliberately narrow (e.g. MSSQL_WARM_POOL_MAX=1 to cap DB load):
+// parallel snapshot queries then queue, and the 30s default fails them with
+// "operation timed out for an unknown reason" before they ever reach MSSQL.
+function acquireTimeoutMs(): number | undefined {
+  const n = Number.parseInt(process.env.MSSQL_ACQUIRE_TIMEOUT_MS ?? "", 10);
+  return Number.isFinite(n) && n > 0 ? n : undefined;
+}
 // PERF_LOG_SQL=1 → one JSON line per query on stderr (caller, ms, pool state).
 const PERF_LOG_SQL = process.env.PERF_LOG_SQL === "1";
 
@@ -176,7 +186,12 @@ export async function getPool(): Promise<sql.ConnectionPool> {
   const config = hasStoreOverride ? buildConfigFromOverride(tenant.id) : buildConfigFromEnv(prefix);
   // Çok-DB: bağlantının yalnız `database` alanını override et (sunucu/kimlik AYNI).
   if (activeDatabase) config.database = activeDatabase;
-  config.pool = { ...config.pool, max: poolMaxFor(lane) };
+  const acquire = acquireTimeoutMs();
+  config.pool = {
+    ...config.pool,
+    max: poolMaxFor(lane),
+    ...(acquire ? { acquireTimeoutMillis: acquire } : {}),
+  };
 
   const p = await new sql.ConnectionPool(config).connect();
   pools.set(key, p);
