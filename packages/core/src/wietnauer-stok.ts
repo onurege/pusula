@@ -573,10 +573,21 @@ function mapStockRow(row: RawStockRow, demandWindow: DemandWindow): WietnauerSto
   };
 }
 
+/**
+ * STOCK_DISABLED=1 → stok hesabı MSSQL'e hiç gönderilmez (boş liste).
+ * Stok tüm tarihçedeki hareketlerden türetildiği için (tarih penceresi yok)
+ * çok büyük kurulumlarda detay tablosunu baştan sona tarar; stok modülünü
+ * kullanmayan kurulumlar için opt-in kapatma. Bayrak yoksa davranış aynı.
+ */
+export function isStockDisabled(): boolean {
+  return process.env.STOCK_DISABLED === "1";
+}
+
 async function fetchStockRows(
   distIdFilter: number | null,
   demandWindow: DemandWindow,
 ): Promise<WietnauerStockSkuRow[]> {
+  if (isStockDisabled()) return [];
   const { brandTable, brandJoinCol, categoryTable, categoryJoinCol } = getBrandAndCategoryMeta();
   // Bölge etiketi tenant'a göre TERS: Pernod TBLDISTGRUP(TXTGRUP), Wietnauer
   // TBLDISTEKGRUP(TXTEKGRUP). (komuta/saha ile aynı desen.)
