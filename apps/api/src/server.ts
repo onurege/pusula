@@ -23,6 +23,7 @@ import {
   parseEpochParam,
 } from "./telemetry-ingest.js";
 import {
+  timeoutScale,
   analyzeRegionAnomaly,
   closePool,
   formatRetrievalForPrompt,
@@ -2335,8 +2336,9 @@ async function warmStep(
   tag: string,
   name: string,
   fn: () => Promise<unknown>,
-  timeoutMs = 90_000,
+  baseTimeoutMs = 90_000,
 ): Promise<void> {
+  const timeoutMs = Math.round(baseTimeoutMs * timeoutScale());
   const t0 = Date.now();
   try {
     await Promise.race([

@@ -28,6 +28,17 @@ function poolMaxFor(lane: PoolLane): number {
 // pool is deliberately narrow (e.g. MSSQL_WARM_POOL_MAX=1 to cap DB load):
 // parallel snapshot queries then queue, and the 30s default fails them with
 // "operation timed out for an unknown reason" before they ever reach MSSQL.
+/**
+ * MSSQL_TIMEOUT_SCALE: multiplier for every SQL time budget (per-request
+ * `timeoutMs`, pool `requestTimeout`, API warm-step budgets). Unset/invalid → 1
+ * (unchanged). For very large tenants on a single-core plan (server MAXDOP=1)
+ * where a correct, index-seeking query still needs minutes.
+ */
+export function timeoutScale(): number {
+  const n = Number.parseFloat(process.env.MSSQL_TIMEOUT_SCALE ?? "");
+  return Number.isFinite(n) && n >= 1 ? n : 1;
+}
+
 function acquireTimeoutMs(): number | undefined {
   const n = Number.parseInt(process.env.MSSQL_ACQUIRE_TIMEOUT_MS ?? "", 10);
   return Number.isFinite(n) && n > 0 ? n : undefined;
@@ -187,6 +198,8 @@ export async function getPool(): Promise<sql.ConnectionPool> {
   // Çok-DB: bağlantının yalnız `database` alanını override et (sunucu/kimlik AYNI).
   if (activeDatabase) config.database = activeDatabase;
   const acquire = acquireTimeoutMs();
+  const scale = timeoutScale();
+  if (scale !== 1 && config.requestTimeout) config.requestTimeout = Math.round(config.requestTimeout * scale);
   config.pool = {
     ...config.pool,
     max: poolMaxFor(lane),
@@ -351,7 +364,7 @@ export async function runReadOnly(
   assertReadOnly(query);
   const finalQuery = applyDemoDate(query);
   const limit = options.limit ?? 1000;
-  const timeoutMs = options.timeoutMs ?? 30_000;
+  const timeoutMs = Math.round((options.timeoutMs ?? 30_000) * timeoutScale());
 
   const p = await getPool();
   const request = p.request();
