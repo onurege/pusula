@@ -65,3 +65,6 @@ scratchpad/
 reports/
 tmp/
 apps/dashboard/.content-overrides/
+
+# Windows NSSM servis loglari (deploy/demo)
+logs/
