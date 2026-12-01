@@ -1,4 +1,13 @@
-import { withCache } from "./cache.js";
+import { cachedRead, withCache } from "./cache.js";
+import {
+  buildKomutaDemoFacets,
+  buildKomutaDemoSnapshot,
+  komutaDemoScopeKey,
+  loadKomutaDemoModel,
+  resolveKomutaDemoScope,
+} from "./demo/komuta-demo.js";
+// Demo modeli core'un public API'sinde (seed aracı @enroute/core'dan kullanır).
+export * from "./demo/komuta-demo.js";
 import { runReadOnly } from "./db.js";
 import { generateClaude } from "./claude.js";
 import { getCockpitForesight, type CockpitForesightSnapshot } from "./cockpit-foresight.js";
@@ -54,6 +63,10 @@ import { factYearClause } from "./fact-year.js";
  */
 
 const CACHE_DOMAIN = "komuta";
+/** getKomutaSnapshot cache sürümü — bump gerekçeleri fonksiyon içindeki
+ *  yorumda. Demo seed'i (tools/demo-seed/komuta.ts) ve demo fallback'i aynı
+ *  anahtarı kullanır. */
+export const KOMUTA_SNAPSHOT_CACHE_VERSION = "v15";
 
 // ---------------------------------------------------------------------------
 // md1 — Periyot → gün sayısı eşlemesi (Cockpit global periyot dropdown)
@@ -2354,6 +2367,11 @@ export type KomutaFacets = {
  * yapılır — distinct şehir listesi çekilip region master'a göre gruplanır. Cache'li.
  */
 export async function getRegionCityMap(): Promise<Map<string, string[]>> {
+  if (getTenantConfig().demoData === true) {
+    // Demo: seed'in yazdığı harita; yoksa sentetik modelden (MSSQL yok).
+    const hit = cachedRead<[string, string[]][]>(CACHE_DOMAIN, "region-city-map-v1");
+    return new Map(hit?.payload ?? buildKomutaDemoFacets(loadKomutaDemoModel()).regionCityMap);
+  }
   const result = await withCache<[string, string[]][]>(
     CACHE_DOMAIN,
     "region-city-map-v1",
@@ -2384,6 +2402,10 @@ export async function getKomutaFacets(): Promise<KomutaFacets> {
     rows
       .map((r) => ({ kod: String(r.kod ?? "").trim(), ad: String(r.ad ?? "").trim() }))
       .filter((x) => x.kod && x.ad);
+  if (getTenantConfig().demoData === true) {
+    const hit = cachedRead<KomutaFacets>(CACHE_DOMAIN, "facets-v5");
+    return hit?.payload ?? buildKomutaDemoFacets(loadKomutaDemoModel()).facets;
+  }
   const result = await withCache<KomutaFacets>(
     CACHE_DOMAIN,
     "facets-v5",
@@ -2506,6 +2528,25 @@ export async function getKomutaSnapshot(
   const escSql = (v: string) => v.slice(0, 80).replace(/'/g, "''");
   const bolge = options.bolge?.trim() || null; // şehir-tabanlı 8 coğrafi bölge ADI
   const kanal = options.kanal?.trim() || null; // müşteri grup kırılımı KODU (TXTGRUPKIRILIMKOD)
+  // Demo tenant (MSSQL yok): pre-baked anahtar varsa onu, yoksa HER filtre ×
+  // periyot × dil kombinasyonunu sentetik demo modelinden üret — fetcher'lar
+  // (ve region-city-map'in MSSQL yolu) hiç çalışmaz.
+  if (getTenantConfig().demoData === true) {
+    return demoKomutaSnapshot({
+      unit,
+      locale,
+      periodDays,
+      bolge,
+      kanal,
+      urunGrup: options.urunGrup?.trim() || null,
+      scopeKey:
+        (effectiveDistKods == null
+          ? "all"
+          : "d" + [...effectiveDistKods].sort((a, b) => a - b).join("_")) +
+        "-" + cityCacheTag(cities),
+      forceRefresh: options.forceRefresh === true,
+    });
+  }
   // Bölge: seçili bölgenin GERÇEK şehirleri (region master → TXTSEHIR) IN listesi.
   let bolgeClause = "";
   if (bolge) {
@@ -2567,7 +2608,7 @@ export async function getKomutaSnapshot(
   // v15: reel TL artık nominal anahtardan türetiliyor (anahtarda reel/nominal
   //     segmenti yok); kısmi (bazı fetcher'ları hata vermiş) snapshot'lar kısa
   //     TTL ile yazılıyor. Bump, eski kalıcı boş/kısmi girdileri de düşürür.
-  const CACHE_VERSION = "v15";
+  const CACHE_VERSION = KOMUTA_SNAPSHOT_CACHE_VERSION;
   // Set when any fetcher fell back to its empty default — the snapshot is then
   // cached briefly (DEGRADED_TTL_MS) instead of being pinned until next warm.
   let degraded = false;
@@ -2741,6 +2782,51 @@ export async function getKomutaSnapshot(
   // yüklemesinde boş brief'i yeniden üretmeye çalışmak (LLM çağrısı) tam da
   // önlemek istediğimiz per-tıklama token maliyetini doğururdu.
   return cached.value;
+}
+
+// ---------------------------------------------------------------------------
+// Demo (demoData tenant) — sentetik model, MSSQL yok
+// ---------------------------------------------------------------------------
+
+/**
+ * Demo Cockpit snapshot'ı: seed'in önceden pişirdiği anahtar (varsayılan +
+ * tek-filtre görünümler) varsa aynen döner; yoksa (birleşik filtreler, başka
+ * periyot, dist drill-down) aynı sentetik modelden anında hesaplar (<50 ms).
+ * Hesaplanan snapshot cache'e YAZILMAZ — deterministik, her seferinde aynı.
+ */
+function demoKomutaSnapshot(args: {
+  unit: ValueUnit;
+  locale: KomutaLocale;
+  periodDays: number;
+  bolge: string | null;
+  kanal: string | null;
+  urunGrup: string | null;
+  /** "<dist>-<city>" önek — gerçek yol ile aynı anahtar biçimi. */
+  scopeKey: string;
+  forceRefresh: boolean;
+}): KomutaSnapshot {
+  const filters = { bolge: args.bolge, kanal: args.kanal, urunGrup: args.urunGrup };
+  const filterSuffix = komutaDemoScopeKey(filters).slice("all-all".length);
+  const cacheKey = [
+    KOMUTA_SNAPSHOT_CACHE_VERSION,
+    args.unit,
+    args.scopeKey + filterSuffix,
+    args.locale,
+    `pd${args.periodDays}`,
+  ].join("-");
+  if (!args.forceRefresh) {
+    const hit = cachedRead<KomutaSnapshot>(CACHE_DOMAIN, cacheKey);
+    if (hit) return hit.payload;
+  }
+  const model = loadKomutaDemoModel();
+  return buildKomutaDemoSnapshot(
+    model,
+    resolveKomutaDemoScope(model, filters),
+    args.periodDays,
+    args.locale,
+    new Date().toISOString(),
+    args.unit,
+  );
 }
 
 // ---------------------------------------------------------------------------

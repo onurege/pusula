@@ -19,7 +19,9 @@ import { runReadOnly } from "./db.js";
 import { withCache } from "./cache.js";
 import { currentDate, sqlNow } from "./now.js";
 import { distFilterClause, type TenantScope } from "./auth.js";
-import { getRegionBreakdownMeta } from "./tenant/index.js";
+import { getRegionBreakdownMeta, getTenantConfig } from "./tenant/index.js";
+import { buildFinanceDemoAnalysis } from "./demo/finance-demo.js";
+import { loadKomutaDemoModel } from "./demo/komuta-demo.js";
 import { factYearClause } from "./fact-year.js";
 
 const CACHE_DOMAIN = "finance-agent";
@@ -777,6 +779,13 @@ export async function analyzeRegionAnomaly(
   if (!cleaned) throw new Error("region parametresi boş.");
   const productGroup = options.productGroup?.trim() || undefined;
   const locale: FinanceLocale = options.locale === "en" ? "en" : "tr";
+
+  // Demo tenant (MSSQL/LLM yok): Cockpit'in sentetik modelinden deterministik
+  // analiz — bölge/ürün grubu adları ısı haritasıyla birebir, her kombinasyon
+  // dolu döner (Kıbrıs gibi aktivitesiz bölgeler için "aktivite yok" analizi).
+  if (getTenantConfig().demoData === true) {
+    return buildFinanceDemoAnalysis(loadKomutaDemoModel(), cleaned, productGroup, locale);
+  }
 
   // Scope hesabı — komuta/wietnauer ile aynı desen.
   const scope: TenantScope =

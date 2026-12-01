@@ -46,6 +46,19 @@ import {
   type DiscountTopCustomer,
   type UrunEkGrupFacet,
 } from "@enroute/core";
+import {
+  PRESET_WINDOWS,
+  universeScale,
+  prevYearRatio,
+  revenueScale,
+  scaleColumn,
+  splitTotal,
+  windowMonths,
+  windowRng,
+  WINDOW_30G,
+  type DemoWindow,
+  type Rng,
+} from "./demo-window";
 
 // ---------- Cache sabitleri (wietnauer-iskonto.ts ile birebir) -------------
 
@@ -53,6 +66,9 @@ const CACHE_DOMAIN = "wietnauer-iskonto";
 const CACHE_VERSION = "v6";
 /** Varsayılan (şehir kısıtsız, aralık/kategori verilmemiş) görünümün cache key'i. */
 const CACHE_KEY = `${CACHE_VERSION}-30g-all`;
+/** Dönem preset'i cache key'i (wietnauer-iskonto.ts `hasRange` dalı). */
+const windowCacheKey = (w: DemoWindow) =>
+  `${CACHE_VERSION}-range-all-${w.dateFrom}_${w.dateTo}`;
 /** `getIskontoUrunEkGrupFacets` cache key'i (wietnauer-iskonto.ts ile birebir). */
 const FACET_CACHE_KEY = "urun-ek-grup-facet-v1";
 
@@ -388,14 +404,139 @@ function buildSegmentDimension(
     .sort((a, b) => b.brut - a.brut);
 }
 
+// ---------- Dönem (preset) türetimi -----------------------------------------
+// Preset bundle'ları 30g bundle'ından türetilir (bkz. demo-window.ts):
+// tutarlar × revenueScale(w), fatura × revenueScale, aktif müşteri alt-doğrusal
+// (universeScale — tanımlı müşteri evrenine doygun), iskonto oranları ±küçük oynama; aylık trend YALNIZ pencerenin
+// aylarını içerir (core'un aralıklı sorgusu gibi) ve Σ aylık brüt = overall;
+// marka "geçen yıl aynı dönem" (netPrev/brutPrev) pencerenin bir yıl öncesine
+// göre yeniden kurulur. Segment boyutları yine overall'ın bölümlemesidir.
+
+function deriveSegmentDimension(
+  base: readonly DiscountSegmentRawRow[],
+  overall: DiscountOverallRawRow,
+  r: Rng,
+): DiscountSegmentRawRow[] {
+  const brut = scaleColumn(base.map((x) => x.brut), 1, r, 0.03, overall.brut / base.reduce((a, x) => a + x.brut, 0));
+  const iskonto = splitTotal(
+    overall.iskonto,
+    base.map((x, i) => brut[i]! * (x.iskonto / Math.max(x.brut, 1)) * r.jit(0.03)),
+  );
+  const musteri = splitTotal(overall.aktifMusteriCount, base.map((x) => x.musteriSayi * r.jit(0.03)));
+  const fatura = splitTotal(overall.faturaCount, base.map((x) => x.faturaSayisi * r.jit(0.03)));
+  return base
+    .map((x, i) => {
+      const net = brut[i]! - iskonto[i]!;
+      return {
+        segment: x.segment,
+        distId: x.distId,
+        brut: brut[i]!,
+        iskonto: iskonto[i]!,
+        net,
+        netHacim: Math.max(1, Math.round(net * (x.netHacim / Math.max(x.net, 1)) * r.jit(0.01))),
+        musteriSayi: Math.max(1, musteri[i]!),
+        faturaSayisi: Math.max(musteri[i]!, fatura[i]!),
+      };
+    })
+    .sort((a, b) => b.brut - a.brut);
+}
+
+function deriveIskontoBundle(base: RawIskontoBundle, w: DemoWindow): RawIskontoBundle {
+  const r = windowRng("iskonto", w);
+  const S = revenueScale(w);
+  const o0 = base.overall[0]!;
+  const brutO = Math.round(o0.brut * S * r.jit(0.015));
+  const oranO = o0.iskonto / Math.max(o0.brut, 1) + r.rand(-0.004, 0.004);
+  const iskontoO = Math.round(brutO * oranO);
+  const overall: DiscountOverallRawRow = {
+    distId: null,
+    brut: brutO,
+    iskonto: iskontoO,
+    net: brutO - iskontoO,
+    faturaCount: Math.round(o0.faturaCount * S * r.jit(0.02)),
+    aktifMusteriCount: Math.round(o0.aktifMusteriCount * universeScale(o0.aktifMusteriCount, w)),
+  };
+
+  // Aylık trend: pencerenin ayları; şekil 30g bundle'ının 12 aylık serisinden.
+  const months = windowMonths(w);
+  const baseByYm = new Map(base.monthly.map((m) => [m.yyyymm, m]));
+  const avgBrut = base.monthly.reduce((a, m) => a + m.brut, 0) / Math.max(base.monthly.length, 1);
+  const mBrut = splitTotal(
+    overall.brut,
+    months.map((m) => (baseByYm.get(m.yyyymm)?.brut ?? avgBrut) * m.frac),
+  );
+  const monthly: DiscountMonthlyRawRow[] = months.map((m, i) => {
+    const b = baseByYm.get(m.yyyymm);
+    const oran = b ? b.iskonto / Math.max(b.brut, 1) : oranO;
+    const iskonto = Math.round(mBrut[i]! * oran);
+    return { distId: null, yyyymm: m.yyyymm, brut: mBrut[i]!, iskonto, net: mBrut[i]! - iskonto };
+  });
+
+  // Marka: detay brüt ≈ overall brüt × (30g detay/header oranı); geçen yıl aynı
+  // dönem pencerenin bir yıl öncesine göre (marka bazlı YoY karakteri korunur).
+  const yoyShift = prevYearRatio(w) / prevYearRatio(WINDOW_30G);
+  const detayRatio = base.brands.reduce((a, b) => a + b.brut, 0) / Math.max(o0.brut, 1);
+  const bBrut = scaleColumn(
+    base.brands.map((b) => b.brut),
+    1,
+    r,
+    0.04,
+    (overall.brut * detayRatio) / base.brands.reduce((a, b) => a + b.brut, 0),
+  );
+  const brands: DiscountBrandRawRow[] = base.brands.map((b, i) => {
+    const brut = bBrut[i]!;
+    const oran = Math.min(0.4, Math.max(0.02, 1 - b.net / Math.max(b.brut, 1) + r.rand(-0.006, 0.006)));
+    const net = Math.round(brut * (1 - oran));
+    const netPrev = Math.round(net * (b.netPrev / Math.max(b.net, 1)) * yoyShift * r.jit(0.04));
+    const oranPrev = Math.min(0.4, Math.max(0.02, 1 - b.netPrev / Math.max(b.brutPrev, 1) + r.rand(-0.006, 0.006)));
+    return {
+      markaKod: b.markaKod,
+      marka: b.marka,
+      distId: b.distId,
+      brut,
+      net,
+      netPrev,
+      brutPrev: Math.round(netPrev / (1 - oranPrev)),
+    };
+  });
+
+  // Top müşteri: aynı müşteri kimlikleri; tutar penceresine göre, sıra hafif oynar.
+  const topCustomers: DiscountTopCustomerRawRow[] = base.topCustomers.map((c) => {
+    const brut = Math.round(c.brut * S * r.jit(0.08));
+    const oran = Math.min(0.45, Math.max(0.02, c.iskonto / Math.max(c.brut, 1) + r.rand(-0.015, 0.015)));
+    const iskonto = Math.round(brut * oran);
+    return {
+      ...c,
+      brut,
+      iskonto,
+      net: brut - iskonto,
+      faturaSayisi: Math.max(1, Math.round(c.faturaSayisi * S * r.jit(0.06))),
+    };
+  });
+
+  return {
+    overall: [overall],
+    monthly,
+    brands,
+    topCustomers,
+    segMusteriGrup: deriveSegmentDimension(base.segMusteriGrup, overall, r),
+    segEkSaha: deriveSegmentDimension(base.segEkSaha, overall, r),
+    segEkGrup: deriveSegmentDimension(base.segEkGrup, overall, r),
+    segGrupKirilim: deriveSegmentDimension(base.segGrupKirilim, overall, r),
+    generatedAt: base.generatedAt,
+  };
+}
+
 // ---------- Public API -------------------------------------------------------
 
 /**
  * Ticari Yatırım & İskonto snapshot'ını üretip `cache_entries`'e pre-bake
  * yazar. `getWietnauerIskontoSnapshot` (packages/core/src/wietnauer-iskonto.ts)
  * varsayılan çağrıda (options boş → `allowedCities=null`, aralık/kategori yok)
- * tam bu domain+key altına bakar; MSSQL'e hiç gitmeden bu bundle'ı okur.
- * Aynı bundle Yönetim Kurulu'nun 4 segment panelini de besler.
+ * `v6-30g-all` altına, GlobalDonemFilter preset'lerinde (mtd/ytd/q1/q2/q3)
+ * `v6-range-all-<from>_<to>` altına bakar — hepsi burada yazılır; MSSQL'e hiç
+ * gitmeden bu bundle'ları okur. Aynı bundle'lar Yönetim Kurulu'nun 4 segment
+ * panelini de besler.
  */
 export function seedIskonto(): void {
   const overall = buildOverall();
@@ -411,6 +552,9 @@ export function seedIskonto(): void {
     generatedAt: new Date().toISOString(),
   };
   cachedWrite(CACHE_DOMAIN, CACHE_KEY, bundle, 900);
+  for (const w of PRESET_WINDOWS) {
+    cachedWrite(CACHE_DOMAIN, windowCacheKey(w), deriveIskontoBundle(bundle, w), 900);
+  }
   // Kategori facet'i: bilinçli boş (bkz. dosya üstü not) — `UrunEkGrupFacet[]`.
   cachedWrite<UrunEkGrupFacet[]>(CACHE_DOMAIN, FACET_CACHE_KEY, [], 0);
 }

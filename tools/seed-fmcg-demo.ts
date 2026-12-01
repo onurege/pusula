@@ -24,6 +24,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   getLocalDb,
+  cachedRead,
+  type KomutaSnapshot,
   getTenantConfig,
   computeCustomerRiskScore,
   type RiskTier,
@@ -574,12 +576,33 @@ function main() {
 
   // 5. Cockpit (komuta) — pre-baked snapshot'lar + facet'ler (MSSQL bypass).
   //    Anahtarlar `getKomutaSnapshot` ile birebir: v15-tl-all-all[-filtre]-{tr|en}-pd{N}
-  //    (N = 30/90/180/365/ytd), + "facets-v5" + "region-city-map-v1".
+  //    (N = 30/90/180/365/ytd), + "facets-v5" + "region-city-map-v1" + model
+  //    girdisi "komuta-demo/model-input-v1" (runtime HER filtre kombinasyonunu
+  //    ve Finans Agentı'nı bu girdiden aynı modelle hesaplar).
   console.log("[seed-fmcg-demo] Komuta (Cockpit) snapshot'ları oluşturuluyor...");
   const komuta = seedKomuta(customers, DISTRIBUTOR_NAMES);
   console.log(
     `[seed-fmcg-demo] Komuta: ${komuta.keys.length} cache girdisi (~${Math.round(komuta.bytes / 1024)} KB).`,
   );
+
+  // Harita şehir/bölge YoY'u Cockpit'in bölge büyümesiyle tutarlı olsun: her
+  // bölgedeki müşterilerin geçen-yıl cirosu (ciro_yoy_30d), Cockpit 30g bölge
+  // satırının ciro/ciroPrev oranını verecek şekilde ölçeklenir (şehir içi
+  // dağılım korunur → bazı şehirler yine de kırmızı/yeşil karışık kalır).
+  const cockpit30 = cachedRead<KomutaSnapshot>("komuta", "v15-tl-all-all-tr-pd30")?.payload;
+  if (cockpit30) {
+    const fixYoy = db.prepare("UPDATE map_customers SET ciro_yoy_30d = ciro_yoy_30d * ? WHERE bolge = ?");
+    const sums = db
+      .prepare("SELECT bolge, SUM(ciro_30d) AS c, SUM(ciro_yoy_30d) AS y FROM map_customers GROUP BY bolge")
+      .all() as Array<{ bolge: string; c: number; y: number }>;
+    for (const r of sums) {
+      const row = cockpit30.regions.find((x) => x.bolge === r.bolge);
+      if (!row || row.ciro <= 0 || row.ciroPrev <= 0 || r.y <= 0) continue;
+      const factor = (r.c * (row.ciroPrev / row.ciro)) / r.y;
+      fixYoy.run(factor, r.bolge);
+      for (const c of customers) if (c.bolge === r.bolge) c.ciroYoy30d *= factor;
+    }
+  }
 
   // Diğer 8 v3 ekranı için pre-baked snapshot cache'leri (satış, marka,
   // segment, stok, saha, aktivasyon, iskonto, yönetim). Her biri kendi

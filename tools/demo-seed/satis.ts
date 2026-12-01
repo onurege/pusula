@@ -37,6 +37,16 @@ import {
   type DropSizeRow,
   type NewCustomerRow,
 } from "@enroute/core";
+import {
+  PRESET_WINDOWS,
+  WINDOW_30G,
+  universeScale,
+  prevPeriodGrowth,
+  revenueScale,
+  scaleColumn,
+  windowRng,
+  type DemoWindow,
+} from "./demo-window";
 
 // ---------- Yerel tip kopyaları (wietnauer-satis.ts ile birebir) -----------
 
@@ -309,14 +319,107 @@ for (const d of DISTRIBUTORS) {
 
 // ---------- Bundle & seed fonksiyonu ----------------------------------------
 
+// ---------- Dönem (preset) türetimi -----------------------------------------
+// Core (wietnauer-satis.ts) aralık seçilince dist/temsilci/drop-size'ı seçili
+// pencerede, `prevCiro`'yu hemen önceki EŞİT uzunluktaki pencerede hesaplar;
+// Yeni Müşteri (son 90g) ve Ort. Sipariş Trendi (son 12 ay) pencereden
+// bağımsızdır → 30g bundle'ıyla aynı. Türetim (bkz. demo-window.ts): ciro/
+// hacim/fatura × revenueScale(w), distinct müşteri alt-doğrusal, delta =
+// dist/temsilcinin 30g karakteri × (pencerenin model büyümesi / 30g'ninki)
+// (önceki dönem veri-gün eşit — q3'te Temmuz ↔ Haziran, kısmi çeyrek
+// düşüşü yerine like-for-like).
+
+type DistRaw = Omit<SatisDistRow, "rank" | "satisHizi">;
+
+function deriveSatisBundle(base: RawSatisBundle, w: DemoWindow): RawSatisBundle {
+  const r = windowRng("satis", w);
+  const S = revenueScale(w);
+  // Distinct müşteri: portföy toplamının evrene doygun büyümesi (alt-doğrusal).
+  const C = universeScale(base.distLeaderboard.reduce((a, d) => a + d.musteriSayi, 0), w);
+  const growthShift = prevPeriodGrowth(w) / prevPeriodGrowth(WINDOW_30G);
+  /** cur/prev çarpanı: 30g delta karakteri × pencere model büyüme farkı. */
+  const delta = (d30: number, jit: number) =>
+    Math.max(0.5, (1 + d30 / 100) * growthShift * r.jit(jit));
+
+  const bd = base.distLeaderboard;
+  const dCiro = scaleColumn(bd.map((d) => d.ciro), S, r, 0.05, r.jit(0.015));
+  const distById = new Map<number, { base: DistRaw; row: DistRaw }>();
+  const distLeaderboard: DistRaw[] = bd
+    .map((d, i) => {
+      const ciro = dCiro[i]!;
+      const musteriSayi = Math.max(1, Math.round(d.musteriSayi * C));
+      const faturaSayi = Math.max(musteriSayi, Math.round(d.faturaSayi * S * r.jit(0.04)));
+      const f = delta(d.deltaPct, 0.04);
+      const prevCiro = Math.round(ciro / f);
+      const row: DistRaw = {
+        ...d,
+        ciro,
+        hacim: Math.max(1, Math.round(ciro * (d.hacim / Math.max(d.ciro, 1)) * r.jit(0.01))),
+        musteriSayi,
+        faturaSayi,
+        ortSepet: faturaSayi > 0 ? ciro / faturaSayi : 0,
+        prevCiro,
+        deltaPct: prevCiro > 0 ? ((ciro - prevCiro) / prevCiro) * 100 : 0,
+      };
+      distById.set(d.id, { base: d, row });
+      return row;
+    })
+    .sort((a, b) => b.ciro - a.ciro);
+
+  const repLeaderboard: SatisRepRawRow[] = base.repLeaderboard
+    .map((rep) => {
+      const dist = rep.distId != null ? distById.get(rep.distId) : undefined;
+      const share = dist ? rep.ciro / Math.max(dist.base.ciro, 1) : 0;
+      const ciro = dist ? Math.round(dist.row.ciro * share * r.jit(0.04)) : Math.round(rep.ciro * S);
+      const musteriSayi = Math.max(1, Math.round(rep.musteriSayi * C));
+      const faturaSayi = Math.max(musteriSayi, Math.round(rep.faturaSayi * S * r.jit(0.05)));
+      const f = delta(rep.deltaPct, 0.05);
+      const prevCiro = Math.round(ciro / f);
+      return {
+        ...rep,
+        ciro,
+        hacim: Math.max(1, Math.round(ciro * (rep.hacim / Math.max(rep.ciro, 1)) * r.jit(0.01))),
+        musteriSayi,
+        faturaSayi,
+        ortSepet: faturaSayi > 0 ? ciro / faturaSayi : 0,
+        prevCiro,
+        deltaPct: prevCiro > 0 ? ((ciro - prevCiro) / prevCiro) * 100 : 0,
+      };
+    })
+    .sort((a, b) => b.ciro - a.ciro);
+
+  const dropSize: Omit<DropSizeRow, "rank">[] = distLeaderboard
+    .map((d) => ({
+      id: d.id,
+      ad: d.ad,
+      region: d.region,
+      ciro: d.ciro,
+      hacim: d.hacim,
+      musteriSayi: d.musteriSayi,
+      dropSize: Math.round((d.ciro / Math.max(d.musteriSayi, 1)) * 100) / 100,
+      dropSizeHacim: Math.round((d.hacim / Math.max(d.musteriSayi, 1)) * 100) / 100,
+    }))
+    .sort((a, b) => b.dropSize - a.dropSize);
+
+  return {
+    distLeaderboard,
+    repLeaderboard,
+    dropSize,
+    // Pencereden bağımsız paneller (core: son 90g / son 12 ay).
+    newCustomers: base.newCustomers,
+    avgOrderTrendRaw: base.avgOrderTrendRaw,
+    generatedAt: base.generatedAt,
+  };
+}
+
 /**
- * `wietnauer-satis` cache domaininde, demo isteğinin (cities=null,
- * dateFrom/dateTo=null) okuyacağı KESIN anahtar altında `RawSatisBundle`
- * şeklinde bir snapshot yazar.
+ * `wietnauer-satis` cache domaininde, demo isteğinin (cities=null) okuyacağı
+ * KESIN anahtarlar altında `RawSatisBundle` snapshot'ları yazar.
  *
- * Cache anahtarı: "v7-30g-all"
+ * Varsayılan: "v7-30g-all"
  *   = `${CACHE_VERSION}-30g-${cityCacheTag(null)}${dateTag}`
  *   = "v7" + "-30g-" + "all" + ""  (bkz. dosya üstü yorum + kaynak doğrulaması)
+ * Dönem preset'leri (mtd/ytd/q1/q2/q3): "v7-30g-all-<from>_<to>" (dateTag).
  */
 export function seedSatis(): void {
   const bundle: RawSatisBundle = {
@@ -328,11 +431,14 @@ export function seedSatis(): void {
     generatedAt: new Date().toISOString(),
   };
   cachedWrite("wietnauer-satis", "v7-30g-all", bundle, 900);
+  for (const w of PRESET_WINDOWS) {
+    cachedWrite("wietnauer-satis", `v7-30g-all-${w.dateFrom}_${w.dateTo}`, deriveSatisBundle(bundle, w), 900);
+  }
 }
 
 // Doğrudan `npx tsx tools/demo-seed/satis.ts` ile çalıştırılırsa seed'i uygula.
 if (import.meta.url === `file://${process.argv[1]}`) {
   seedSatis();
   // eslint-disable-next-line no-console
-  console.log("[seed-satis] wietnauer-satis / v7-30g-all yazıldı.");
+  console.log("[seed-satis] wietnauer-satis / v7-30g-all (+5 dönem preset'i) yazıldı.");
 }

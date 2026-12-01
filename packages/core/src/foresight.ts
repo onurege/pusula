@@ -6,6 +6,9 @@ import { runReadOnly } from "./db.js";
 import { generate } from "./gemini.js";
 import { currentDate } from "./now.js";
 import { factYearClause } from "./fact-year.js";
+import { getTenantConfig } from "./tenant/index.js";
+import { buildDemoCustomerProfile, loadDemoCustomerContext } from "./demo/customer-data.js";
+import { buildDemoForesight } from "./demo/customer-foresight.js";
 
 // Resolve repo root from this file's own location — same trick we use in
 // snapshot.ts so calendar lookup doesn't depend on cwd.
@@ -412,6 +415,14 @@ function formatTl(n: number): string {
  * LLM call, NO agent loop. The signals themselves are the source of truth;
  * the LLM is only there to phrase them in business Turkish.
  */
+/**
+ * Aksiyon/brif kalite kapısı — pasif "ops fluff" kalıpları. `computeForesight`
+ * LLM çıktısını bununla süzer; demo üreteci (demo/customer-foresight.ts) de
+ * aynı kapıdan geçen aksiyonlar üretir (testte doğrulanır).
+ */
+export const FORESIGHT_FLUFF_RX =
+  /\b(yapılması|edilmesi|geliştirilmesi|sağlanması|değerlendirilmesi|değerlend|göz önünde|potansiyeli|önemlidir|önemli ?\.?$|kontrol[üu] yap|görünürlüğü artır|kampanya geliştir|strateji|odaklan)/i;
+
 export async function runForesight(
   customerId: number,
   customerLabel: string,
@@ -424,6 +435,12 @@ export async function runForesight(
   } = {},
 ): Promise<ForesightResult> {
   const locale: ForesightLocale = options.locale === "en" ? "en" : "tr";
+  // Demo tenant (MSSQL/LLM yok): sinyaller + brif + aksiyonlar müşterinin
+  // harita satırından deterministik sentezlenir; cache'e yazılmaz (ucuz ve
+  // her zaman aynı sonuç).
+  if (getTenantConfig().demoData) {
+    return computeDemoForesight(customerId, customerLabel, windowDays, locale);
+  }
   // Locale'i cache key'e ekliyoruz — eski (locale'siz) key formatından farklı
   // olduğu için doğal bir versiyon ayrımı sağlıyor (TR sonuçları AYNI kalır,
   // yalnız bir kere yeniden hesaplanır); TR/EN sonuçları birbirini ezmez.
@@ -435,6 +452,34 @@ export async function runForesight(
     { forceRefresh: options.forceRefresh },
   );
   return cached.value;
+}
+
+async function computeDemoForesight(
+  customerId: number,
+  customerLabel: string,
+  windowDays: number,
+  locale: ForesightLocale,
+): Promise<ForesightResult> {
+  const events = await getUpcomingEvents(windowDays).catch(() => [] as UpcomingEvent[]);
+  const ctx = loadDemoCustomerContext(customerId);
+  if (ctx) {
+    const profile = buildDemoCustomerProfile(ctx.row, ctx.peers);
+    return buildDemoForesight(profile, customerLabel, events, windowDays, locale);
+  }
+  return {
+    customerId,
+    generatedAt: new Date().toISOString(),
+    events,
+    yoy: [],
+    dropped: [],
+    cohort: [],
+    riskFlags: [],
+    brief:
+      locale === "en"
+        ? `${customerLabel}: no purchase history is available for this account in the demo data set.`
+        : `${customerLabel}: demo veri setinde bu hesap için satış geçmişi bulunmuyor.`,
+    actions: [],
+  };
 }
 
 async function computeForesight(
@@ -656,8 +701,7 @@ async function computeForesight(
   for (const d of dropped) signalNames.add(d.urunGrubu.toLocaleLowerCase("tr"));
   for (const c of cohort) signalNames.add(c.urunGrubu.toLocaleLowerCase("tr"));
 
-  const fluffRx =
-    /\b(yapılması|edilmesi|geliştirilmesi|sağlanması|değerlendirilmesi|değerlend|göz önünde|potansiyeli|önemlidir|önemli ?\.?$|kontrol[üu] yap|görünürlüğü artır|kampanya geliştir|strateji|odaklan)/i;
+  const fluffRx = FORESIGHT_FLUFF_RX;
 
   const llmActions = rawActions.filter((a) => {
     if (fluffRx.test(a)) return false;

@@ -39,9 +39,21 @@
  * Şema kayarsa (CACHE_VERSION v9+) bu dosya da güncellenmeli.
  */
 import { cachedWrite } from "@enroute/core";
+import {
+  PRESET_WINDOWS,
+  reach,
+  revenueScale,
+  scaleColumn,
+  splitTotal,
+  windowRng,
+  type DemoWindow,
+  type Rng,
+} from "./demo-window";
 
 const CACHE_DOMAIN = "wietnauer-segment";
 const CACHE_KEY = "v8-30g-all";
+/** Dönem preset'i cache key'i (`resolveWindowBounds` key = `${from}_${to}`). */
+const windowCacheKey = (w: DemoWindow) => `v8-${w.rangeKey}-all`;
 
 // ---------- Deterministik RNG (xorshift32) ----------------------------------
 function makeRng(seed: number) {
@@ -208,6 +220,12 @@ const EK_SAHA: readonly DimSeed[] = [
   { kod: "31", ad: EK_SAHA_LABELS[5], ciroPay: 0.05, musteriSayi: 870, iskontoPct: 8.0 },
   { kod: "0", ad: EK_SAHA_LABELS[6], ciroPay: 0.02, musteriSayi: 210, iskontoPct: 9.0 },
 ];
+
+/** Ek-saha etiketi → tanımlı müşteri evreni (Saha dönem türetimi kapsama
+ *  `aktif`'ini bu evrene doygun büyütür). */
+export const EK_SAHA_UNIVERSE: ReadonlyMap<string, number> = new Map(
+  EK_SAHA.map((s) => [s.ad, s.musteriSayi]),
+);
 
 // ---------- D) Müşteri Grup Kırılımı — TBLMUSTERIGRUPKIRILIM ----------------
 const GRUP_KIRILIM: readonly DimSeed[] = [
@@ -399,15 +417,103 @@ export function buildSegmentBundle(): RawSegmentBundle {
   };
 }
 
-/**
- * `cache_entries` tablosuna `wietnauer-segment` domain'i + `v8-30g-all`
- * anahtarı altında sentetik bir `RawSegmentBundle` yazar (upsert).
- */
-export function seedSegment(): void {
-  cachedWrite(CACHE_DOMAIN, CACHE_KEY, buildSegmentBundle(), 420);
+// ---------- Dönem (preset) türetimi -----------------------------------------
+// Preset bundle'ları 30g bundle'ından türetilir (bkz. demo-window.ts). A/B/D
+// `musteriSayi` tanımlı müşteri EVRENİdir (pencereden bağımsız, core
+// COUNT(*) TBLMUSTERI) → sabit; ciro × revenueScale(w) ve üç boyut aynı
+// toplamı böler; iskonto oranları ±%3 oynar. C `aktifMusteri` (pencerede
+// fatura kesen) doygun reach() ile büyür (≤ musteriSayi). Cirosal dilim
+// müşterisi alt-doğrusal, nokta iskontoları ve cross hücreleri ölçeklenir.
+
+function deriveTipDimension(base: readonly TipSegmentRawRow[], total: number, r: Rng): TipSegmentRawRow[] {
+  const ciro = scaleColumn(base.map((x) => x.ciro), 1, r, 0.03, total / base.reduce((a, x) => a + x.ciro, 0));
+  return base.map((x, i) => {
+    const pct = (x.iskonto / Math.max(x.brut, 1)) * r.jit(0.03);
+    const brut = Math.round(ciro[i]! / (1 - pct));
+    return { ...x, ciro: ciro[i]!, brut, iskonto: brut - ciro[i]! };
+  });
 }
 
-// Doğrudan çalıştırılırsa (`npx tsx tools/demo-seed/segment.ts`) hemen seed'le.
+function deriveSegmentBundle(base: RawSegmentBundle, w: DemoWindow): RawSegmentBundle {
+  const r = windowRng("segment", w);
+  const S = revenueScale(w);
+  const total30 = base.musteriGrubu.reduce((a, x) => a + x.ciro, 0);
+  const total = Math.round(total30 * S * r.jit(0.015));
+  const ratio = total / total30;
+
+  const musteriGrubu = deriveTipDimension(base.musteriGrubu, total, r);
+  const ekSaha = deriveTipDimension(base.ekSaha, total, r);
+  const grupKirilim = deriveTipDimension(base.grupKirilim, total, r);
+
+  const ekGrup: EkGrupSegmentRawRow[] = base.ekGrup.map((g) => ({
+    ...g,
+    aktifMusteri: Math.min(
+      g.musteriSayi,
+      Math.round(g.musteriSayi * reach(g.aktifMusteri / Math.max(g.musteriSayi, 1), w)),
+    ),
+    ciro: Math.round(g.ciro * ratio * r.jit(0.03)),
+  }));
+  const ekGrupIskonto: EkGrupIskontoRawRow[] = ekGrup.map((g) => {
+    const b = base.ekGrupIskonto.find((x) => x.kod === g.kod);
+    const pct = (b ? b.iskonto / Math.max(b.brut, 1) : 0.09) * r.jit(0.03);
+    const brut = Math.round(g.ciro / (1 - pct));
+    return { kod: g.kod, ad: g.ad, distId: g.distId, iskonto: brut - g.ciro, brut, ciro: g.ciro };
+  });
+
+  const toplamIskonto = ekGrupIskonto.reduce((a, g) => a + g.iskonto, 0);
+  const mIskonto = splitTotal(toplamIskonto, base.musteriIskonto.map((m) => m.iskonto * r.jit(0.06)));
+  const musteriIskonto: MusteriIskontoRawRow[] = base.musteriIskonto
+    .map((m, i) => {
+      const pct = (m.iskonto / Math.max(m.brut, 1)) * r.jit(0.03);
+      const iskonto = Math.max(1, mIskonto[i]!);
+      const brut = Math.round(iskonto / pct);
+      return { ...m, iskonto, brut, ciro: brut - iskonto };
+    })
+    .sort((a, b) => b.iskonto - a.iskonto);
+
+  const cirosal: CirosalSegmentRawRow[] = base.cirosal.map((c) => ({
+    ...c,
+    // A/B/C dilimleri 30g'de zaten tüm evreni kapsıyor → müşteri sayısı sabit.
+    ciro: Math.round(c.ciro * ratio * r.jit(0.02)),
+  }));
+
+  // Cross: her müşteri grubu için marka hücreleri o grubun yeni cirosunu böler.
+  const tipCiro = new Map(musteriGrubu.map((t) => [t.kod, t.ciro]));
+  const tipBase = new Map<string, number>();
+  for (const c of base.cross) tipBase.set(c.tipKod, (tipBase.get(c.tipKod) ?? 0) + c.ciro);
+  const cross: SegmentBrandCrossRawRow[] = base.cross.map((c) => ({
+    ...c,
+    ciro: Math.round(
+      c.ciro * ((tipCiro.get(c.tipKod) ?? 0) * MARKALI_PAY / Math.max(tipBase.get(c.tipKod) ?? 1, 1)) * r.jit(0.03),
+    ),
+  }));
+
+  return {
+    musteriGrubu,
+    ekSaha,
+    ekGrup,
+    grupKirilim,
+    cirosal,
+    ekGrupIskonto,
+    musteriIskonto,
+    cross,
+    generatedAt: base.generatedAt,
+  };
+}
+
+/**
+ * `cache_entries` tablosuna `wietnauer-segment` domain'i altında sentetik
+ * `RawSegmentBundle`'lar yazar (upsert): varsayılan `v8-30g-all` + her
+ * GlobalDonemFilter preset'i (mtd/ytd/q1/q2/q3) için `v8-<from>_<to>-all`.
+ */
+export function seedSegment(): void {
+  const bundle = buildSegmentBundle();
+  cachedWrite(CACHE_DOMAIN, CACHE_KEY, bundle, 420);
+  for (const w of PRESET_WINDOWS) {
+    cachedWrite(CACHE_DOMAIN, windowCacheKey(w), deriveSegmentBundle(bundle, w), 420);
+  }
+}
+
 if (import.meta.url === `file://${process.argv[1]}`) {
   seedSegment();
   console.log(`[demo-seed/segment] cache_entries yazıldı: ${CACHE_DOMAIN} / ${CACHE_KEY}`);

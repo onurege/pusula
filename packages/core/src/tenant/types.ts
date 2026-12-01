@@ -376,6 +376,11 @@ export type TenantConfig = {
    */
   demoData?: boolean;
   /**
+   * demoData tenant'larında API yanıtlarındaki isimleri maskele (vars. true).
+   * Veri tamamen sentetikse `false` — aksi hâlde ekranlar arası isimler tutmaz.
+   */
+  demoMaskNames?: boolean;
+  /**
    * Cockpit fact küpü (packages/core/src/komuta-cube.ts). Varsayılan: açık;
    * ürün grubu filtresi tabloları fatura sayısı eşiğinin altında açık.
    * Env `KOMUTA_CUBE=0|1` ve `KOMUTA_CUBE_PRODUCT_FILTER=0|1` bu ayarı ezer.

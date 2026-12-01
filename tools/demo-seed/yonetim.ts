@@ -42,6 +42,15 @@
  *   TENANT=fmcg-demo npx tsx tools/demo-seed/yonetim.ts
  */
 import { cachedWrite, type TopDistributor } from "@enroute/core";
+import {
+  PRESET_WINDOWS,
+  DEMO_CUSTOMER_UNIVERSE,
+  reach,
+  revenueScale,
+  scaleColumn,
+  windowRng,
+  type DemoWindow,
+} from "./demo-window";
 
 // ---------- Cache sabitleri (wietnauer-metrics.ts ile birebir) -------------
 
@@ -49,6 +58,8 @@ const CACHE_DOMAIN = "wietnauer";
 const CACHE_VERSION = "v8";
 /** Varsayılan (şehir kısıtsız, aralık verilmemiş) görünümün cache key'i. */
 const CACHE_KEY = `${CACHE_VERSION}-30g-all`;
+/** Dönem preset'i (`resolveWindowBounds` key = `${from}_${to}`) cache key'i. */
+const windowCacheKey = (w: DemoWindow) => `${CACHE_VERSION}-${w.rangeKey}-all`;
 
 // ---------- Tip türetmeleri (packages/core/src/wietnauer-metrics.ts) -------
 // Ham satır tipleri core'da export EDİLMİYOR; mümkün olan her yerde export
@@ -278,14 +289,84 @@ function buildDiscount(
   ];
 }
 
+// ---------- Dönem (preset) türetimi -----------------------------------------
+// Preset bundle'ları 30g bundle'ından türetilir (bkz. demo-window.ts): ciro/
+// hacim/fatura × revenueScale(w), dist portföy müşterisi (aktifMusteriSayi)
+// sabit evren, FKMS (pencerede fatura kesilen distinct müşteri) doygun
+// reach() eğrisiyle alt-doğrusal büyür; iskonto oranı ±0.4 puan oynar.
+
+function deriveYonetimBundle(base: RawYonetimBundle, w: DemoWindow): RawYonetimBundle {
+  const r = windowRng("yonetim", w);
+  const S = revenueScale(w);
+  const d0 = base.discount[0]!;
+  const net = Math.round(d0.net * S * r.jit(0.015));
+  const oran = d0.iskonto / Math.max(d0.brut, 1) + r.rand(-0.004, 0.004);
+  const brut = Math.round(net / (1 - oran));
+
+  const brandCiro = scaleColumn(base.brands.map((b) => b.ciro), 1, r, 0.04, net / base.brands.reduce((a, b) => a + b.ciro, 0));
+  const brands: BrandRawRow[] = base.brands.map((b, i) => ({
+    ...b,
+    ciro: brandCiro[i]!,
+    hacim: Math.max(1, Math.round((brandCiro[i]! * (b.hacim / Math.max(b.ciro, 1))) * r.jit(0.015))),
+    musteriSayi: Math.max(
+      1,
+      Math.round(DEMO_CUSTOMER_UNIVERSE * reach(b.musteriSayi / DEMO_CUSTOMER_UNIVERSE, w)),
+    ),
+  }));
+  const totalHacim = brands.reduce((a, b) => a + b.hacim, 0);
+
+  const td = base.topDistributors;
+  const distCiro = scaleColumn(td.map((d) => d.ciro), 1, r, 0.05, net / td.reduce((a, d) => a + d.ciro, 0));
+  const distHacim = scaleColumn(
+    td.map((d, i) => distCiro[i]! * (d.hacim / Math.max(d.ciro, 1))),
+    1,
+    r,
+    0.015,
+    totalHacim / td.reduce((a, d, i) => a + distCiro[i]! * (d.hacim / Math.max(d.ciro, 1)), 0),
+  );
+  const distFatura = scaleColumn(td.map((d) => d.faturaSayisi), S, r, 0.04);
+  const topDistributors: TopDistributorRawRow[] = td.map((d, i) => {
+    const p30 = d.fkms / Math.max(d.aktifMusteriSayi, 1);
+    const fkms = Math.min(
+      d.aktifMusteriSayi,
+      Math.round(d.aktifMusteriSayi * reach(p30, w)),
+    );
+    return {
+      ...d,
+      ciro: distCiro[i]!,
+      hacim: Math.max(1, distHacim[i]!),
+      faturaSayisi: Math.max(fkms, distFatura[i]!),
+      fkms,
+    };
+  });
+
+  return {
+    topDistributors,
+    brands,
+    discount: [
+      {
+        distId: null,
+        brut,
+        iskonto: brut - net,
+        net,
+        hacim: totalHacim,
+        faturaCount: topDistributors.reduce((a, d) => a + d.faturaSayisi, 0),
+        aktifMusteriCount: topDistributors.reduce((a, d) => a + d.fkms, 0),
+      },
+    ],
+    generatedAt: base.generatedAt,
+  };
+}
+
 // ---------- Public API -------------------------------------------------------
 
 /**
  * Yönetim Kurulu snapshot'ını üretip `cache_entries`'e pre-bake yazar.
  * `getWietnauerYonetimSnapshot` (packages/core/src/wietnauer-metrics.ts)
  * varsayılan çağrıda (options boş → `allowedCities=null`, `distId=null`,
- * aralık yok) tam bu domain+key altına bakar; MSSQL'e hiç gitmeden bu
- * bundle'ı okur.
+ * aralık yok) `v8-30g-all` altına bakar; GlobalDonemFilter preset'lerinde
+ * (mtd/ytd/q1/q2/q3) `v8-<from>_<to>-all` altına — beşi de burada yazılır.
+ * MSSQL'e hiç gitmeden bu bundle'ları okur.
  */
 export function seedYonetim(): void {
   const brands = buildBrands();
@@ -298,4 +379,7 @@ export function seedYonetim(): void {
     generatedAt: new Date().toISOString(),
   };
   cachedWrite(CACHE_DOMAIN, CACHE_KEY, bundle, 850);
+  for (const w of PRESET_WINDOWS) {
+    cachedWrite(CACHE_DOMAIN, windowCacheKey(w), deriveYonetimBundle(bundle, w), 850);
+  }
 }

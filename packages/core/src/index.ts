@@ -71,3 +71,4 @@ export * from "./tenant/tenant-config-service.js";
 export * from "./tenant/setup-mode.js";
 export * from "./warm-plan.js";
 export * from "./komuta-cube.js";
+export * from "./demo/date-range-demo.js";

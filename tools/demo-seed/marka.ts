@@ -32,6 +32,7 @@
  * yazar; hiçbir canlı MSSQL bağlantısı açmaz, `.env` okumaz/yazmaz.
  */
 import { cachedWrite, getTenantConfig } from "@enroute/core";
+import { DEMO_CUSTOMER_UNIVERSE, PRESET_WINDOWS, reach, revenueScale, scaleColumn, windowRng, type DemoWindow } from "./demo-window";
 /** Fetcher'ın stratKey kuralı (wietnauer-marka/aktivasyon.ts) — tenant strategicBrands'ten. */
 function demoStratKey(): string {
   const key = (getTenantConfig().strategicBrands ?? [])
@@ -371,6 +372,82 @@ function buildBundle(): RawMarkaBundle {
   };
 }
 
+// ---------- Dönem (preset) türetimi -----------------------------------------
+// Preset bundle'ları 30g bundle'ından türetilir (bkz. demo-window.ts): ciro/
+// miktar/fatura × revenueScale(w); marka/SKU/aktif müşteri sayıları tanımlı
+// müşteri evreninin (segment.ts TOPLAM_MUSTERI) doygun reach() payı → alt-
+// doğrusal, penetrasyon uzun pencerede doğal olarak artar. `windowComparison`
+// (son 30g / 90g / YTD — core'da sabit pencereler) pencereden bağımsızdır.
+
+/** Tanımlı müşteri evreni — segment.ts TOPLAM_MUSTERI ile aynı. */
+const MUSTERI_EVRENI = DEMO_CUSTOMER_UNIVERSE;
+
+function deriveMarkaBundle(base: RawMarkaBundle, w: DemoWindow): RawMarkaBundle {
+  const r = windowRng("marka", w);
+  const S = revenueScale(w);
+  const reachCount = (n30: number, cap: number) =>
+    Math.min(cap, Math.max(1, Math.round(MUSTERI_EVRENI * reach(n30 / MUSTERI_EVRENI, w))));
+
+  const aktif30 = base.aktifToplam[0]?.toplam ?? 8_040;
+  const aktifToplam: AktifToplamRawRow[] = base.aktifToplam.map((a) => ({
+    ...a,
+    toplam: reachCount(a.toplam, MUSTERI_EVRENI),
+  }));
+  const aktifCap = aktifToplam[0]?.toplam ?? aktif30;
+
+  const pCiro = scaleColumn(base.portfolio.map((p) => p.ciro), S, r, 0.04, r.jit(0.015));
+  const portfolio: MarkaPortfolioRawRow[] = base.portfolio.map((p, i) => ({
+    ...p,
+    ciro: pCiro[i]!,
+    musteriSayi: reachCount(p.musteriSayi, aktifCap),
+    faturaSayisi: Math.round(p.faturaSayisi * S * r.jit(0.04)),
+  }));
+  const byMarka = new Map(portfolio.map((p) => [p.marka, p]));
+  const baseByMarka = new Map(base.portfolio.map((p) => [p.marka, p]));
+
+  const topSkus: TopSkuRawRow[] = base.topSkus.map((t) => {
+    const brand = byMarka.get(t.marka);
+    const brand30 = baseByMarka.get(t.marka);
+    const share = brand30 ? t.ciro / Math.max(brand30.ciro, 1) : 0;
+    const ciro = brand ? Math.round(brand.ciro * share * r.jit(0.03)) : Math.round(t.ciro * S);
+    return {
+      ...t,
+      ciro,
+      miktar: Math.max(1, Math.round(t.miktar * (ciro / Math.max(t.ciro, 1)) * r.jit(0.01))),
+      musteriSayi: reachCount(t.musteriSayi, brand?.musteriSayi ?? aktifCap),
+    };
+  });
+  const skuByKod = new Map(topSkus.map((t) => [t.urunKod, t]));
+
+  const penetration: BrandPenetrationRawRow[] = base.penetration.map((p) => ({
+    ...p,
+    musteriSayi: byMarka.get(p.marka)?.musteriSayi ?? reachCount(p.musteriSayi, aktifCap),
+  }));
+
+  const strategic: StrategicBrandDetailRawRow[] = base.strategic.map((s) => {
+    const brand = byMarka.get(s.marka);
+    const sku = s.urunKod != null ? skuByKod.get(s.urunKod) : undefined;
+    return {
+      ...s,
+      ciro: brand?.ciro ?? Math.round(s.ciro * S),
+      musteriSayi: brand?.musteriSayi ?? s.musteriSayi,
+      faturaSayisi: brand?.faturaSayisi ?? s.faturaSayisi,
+      skuCiro: sku?.ciro ?? (s.skuCiro != null ? Math.round(s.skuCiro * S) : null),
+    };
+  });
+
+  return {
+    portfolio,
+    topSkus,
+    penetration,
+    aktifToplam,
+    strategic,
+    // Core: sabit son 30g / 90g / YTD pencereleri — seçili dönemden bağımsız.
+    windowComparison: base.windowComparison,
+    generatedAt: base.generatedAt,
+  };
+}
+
 /**
  * `fmcg-demo` için Marka & SKU (Dashboard #4) cache satırını pre-bake eder.
  *
@@ -380,5 +457,10 @@ function buildBundle(): RawMarkaBundle {
  */
 export function seedMarka(): void {
   const bundle = buildBundle();
-  cachedWrite("wietnauer-marka", `v3-${demoStratKey()}-all-30g`, bundle, 1180);
+  const stratKey = demoStratKey();
+  cachedWrite("wietnauer-marka", `v3-${stratKey}-all-30g`, bundle, 1180);
+  // GlobalDonemFilter preset'leri (mtd/ytd/q1/q2/q3): `v3-<strat>-all-<from>_<to>`.
+  for (const w of PRESET_WINDOWS) {
+    cachedWrite("wietnauer-marka", `v3-${stratKey}-all-${w.rangeKey}`, deriveMarkaBundle(bundle, w), 1180);
+  }
 }

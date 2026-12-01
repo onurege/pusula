@@ -29,6 +29,8 @@ export const FMCG_DEMO_CONFIG: TenantConfig = {
 
   // Sentetik demo (MSSQL yok) — statik demo login + refresh kapalı.
   demoData: true,
+  // Seed verisi tamamen sentetik (tools/seed-fmcg-demo.ts) — isim maskeleme kapalı.
+  demoMaskNames: false,
 
   // Demo arayüz kısıtları: light-only, sürüm geçişi gizli, rapor/şema nav gizli.
   // Ekran doğrudan V3 ile açılır (root `/` → /v3); V1/V2'ye gerek yok

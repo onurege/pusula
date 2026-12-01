@@ -16,6 +16,9 @@
 import { runReadOnly } from "./db.js";
 import { sqlNow } from "./now.js";
 import { factYearClause } from "./fact-year.js";
+import type { ReorderResult } from "./reorder.js";
+import { buildDemoCustomerProfile, loadDemoCustomerContext } from "./demo/customer-data.js";
+import { buildDemoReorder } from "./demo/customer-reorder.js";
 
 // Modül-ömrü cache — havuz bir kez çözülür (tek-sefer ~10sn DB taraması demo
 // açılışında; sonraki tüm demo tıklamaları anında eşlenir). Reorder'ın
@@ -61,4 +64,31 @@ export async function resolveDemoReorderCustomer(syntheticId: number): Promise<n
   const pool = await loadRealCustomerPool();
   if (pool.length === 0) return syntheticId;
   return pool[hash32(syntheticId) % pool.length]!;
+}
+
+/**
+ * Demo tenant Sipariş Önerisi — MSSQL'e HİÇ gitmeden, sentetik harita
+ * müşterisinin satırından deterministik `ReorderResult` (v1 + v2 tüm
+ * bölümler) üretir. `resolveDemoReorderCustomer` yolu (gerçek PERNOD_TEST
+ * müşterisine eşleme) MSSQL bağlantısı gerektirdiği için demo kurulumda 500
+ * veriyordu; server.ts artık bunu kullanır. Haritada olmayan id → boş ama
+ * geçerli sonuç (UI "öneri yok" satırlarını gösterir, hata değil).
+ */
+export async function getDemoCustomerReorder(options: {
+  musteriKod: number;
+  locale?: "tr" | "en";
+}): Promise<ReorderResult> {
+  const id = Math.trunc(options.musteriKod);
+  const ctx = loadDemoCustomerContext(id);
+  if (!ctx) {
+    return {
+      musteriKod: id,
+      generatedAt: new Date().toISOString(),
+      overdue: [],
+      winBack: [],
+      crossSell: [],
+      ozet: { toplamGecikmis: 0, toplamWinback: 0, toplamCross: 0 },
+    };
+  }
+  return buildDemoReorder(buildDemoCustomerProfile(ctx.row, ctx.peers), options.locale ?? "tr");
 }

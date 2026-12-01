@@ -31,12 +31,24 @@
  */
 
 import { cachedWrite } from "@enroute/core";
-import { EK_SAHA_LABELS } from "./segment";
+import { EK_SAHA_LABELS, EK_SAHA_UNIVERSE } from "./segment";
+import {
+  PRESET_WINDOWS,
+  WINDOW_30G,
+  reach,
+  splitTotal,
+  windowDates,
+  windowRng,
+  workdayFactor,
+  type DemoWindow,
+} from "./demo-window";
 
 // ---------- Sabitler ---------------------------------------------------------
 
 const CACHE_DOMAIN = "wietnauer-saha";
 const CACHE_KEY = "v9-30g-all";
+/** Dönem preset'i cache key'i (`resolveWindowBounds` key = `${from}_${to}`). */
+const windowCacheKey = (w: DemoWindow) => `v9-${w.rangeKey}-all`;
 
 /** Demo "bugün" — DEMO_DATE=2026-07-31 anchor. Saha penceresi son 30 gün. */
 const DEMO_DATE = "2026-07-31";
@@ -381,6 +393,159 @@ function buildBundle(): RawSahaBundle {
 
 // ---------- Public API ------------------------------------------------------
 
+// ---------- Dönem (preset) türetimi -----------------------------------------
+// Preset bundle'ları 30g bundle'ından türetilir (bkz. demo-window.ts):
+//   - visitDaily: pencerenin VERİ günleri (anchor'a kırpılmış — q3'te
+//     07-01..07-31) × dist; dist ziyaret hacmi iş-günü ağırlığıyla ölçeklenir,
+//     rut-dışı payı dist'in 30g karakteri;
+//   - coverage `aktif` (pencerede fatura kesen) alt-doğrusal, kapsama oranı
+//     30g bandında ±%2; kapsanan/ziyaret edilen distinct müşteri alt-doğrusal;
+//   - dönüşüm oranları dist'in 30g oranları ±%3; temsilciler aynı kişiler,
+//     30g payları korunur;
+//   - kpi (core: sabit son 7g) pencereden bağımsız → 30g ile aynı.
+
+function deriveSahaBundle(base: RawSahaBundle, w: DemoWindow): RawSahaBundle {
+  const r = windowRng("saha", w);
+  const days = windowDates(w);
+  const workScale =
+    days.reduce((a, g) => a + workdayFactor(g), 0) /
+    windowDates(WINDOW_30G).reduce((a, g) => a + workdayFactor(g), 0);
+
+  // Panel B — coverage (dist × segment).
+  // `aktif` (pencerede fatura kesen) segment evrenine doygun büyür:
+  // satır evreni = aktif30 / p30(segment).
+  const segAktif30 = new Map<string, number>();
+  for (const c of base.coverage) segAktif30.set(c.segment, (segAktif30.get(c.segment) ?? 0) + c.aktif);
+  const segP30 = (seg: string) => {
+    const a = segAktif30.get(seg) ?? 0;
+    const u = EK_SAHA_UNIVERSE.get(seg) ?? a / 0.7;
+    return Math.min(0.99, a / Math.max(u, 1));
+  };
+  const coverage: CoverageRawRow[] = base.coverage.map((c) => {
+    const p30 = segP30(c.segment);
+    const aktif = Math.max(1, Math.round((c.aktif / Math.max(p30, 1e-6)) * reach(p30, w)));
+    const pct = Math.min(1, (c.ziyaretEdilen / Math.max(c.aktif, 1)) * r.jit(0.02));
+    const ziyaretEdilen = Math.min(aktif, Math.round(aktif * pct));
+    return {
+      ...c,
+      aktif,
+      ziyaretEdilen,
+      kapsamaPct: Number(((ziyaretEdilen / aktif) * 100).toFixed(2)),
+    };
+  });
+  const sumBy = <T,>(rows: readonly T[], key: (x: T) => number | null, val: (x: T) => number) => {
+    const m = new Map<number, number>();
+    for (const x of rows) {
+      const k = key(x);
+      if (k != null) m.set(k, (m.get(k) ?? 0) + val(x));
+    }
+    return m;
+  };
+  const distKapsanan30 = sumBy(base.coverage, (c) => c.distId, (c) => c.ziyaretEdilen);
+  const distKapsanan = sumBy(coverage, (c) => c.distId, (c) => c.ziyaretEdilen);
+  const distAktif = sumBy(coverage, (c) => c.distId, (c) => c.aktif);
+
+  const baseDist = new Map(base.distributors.map((d) => [d.distKod, d]));
+  const baseConv = (distId: number, tip: string) =>
+    base.conversion.find((c) => c.distId === distId && c.tip === tip);
+
+  const visitDaily: VisitDailyRawRow[] = [];
+  const conversion: VisitConversionRawRow[] = [];
+  const distVisits = new Map<number, number>();
+  const distVisited = new Map<number, number>();
+  const distSiparisli = new Map<number, number>();
+  const factorSum = days.reduce((a, g) => a + workdayFactor(g), 0);
+
+  for (const dist of DISTRIBUTORS) {
+    const b = baseDist.get(dist.distKod);
+    const b30 = b?.ziyaret ?? 0;
+    // Distinct ziyaret edilen müşteri — 30g'deki kapsanan→ziyaret oranı korunur.
+    const k30 = distKapsanan30.get(dist.distKod) ?? 0;
+    const visitedRatio = k30 > 0 ? (b?.kapsananMusteri ?? 0) / k30 : 1.12;
+    distVisited.set(dist.distKod, Math.round((distKapsanan.get(dist.distKod) ?? 0) * visitedRatio));
+
+    const baseRows = base.visitDaily.filter((v) => v.distId === dist.distKod);
+    const t30 = baseRows.reduce((a, v) => a + v.toplam, 0);
+    const rutDisiPay = t30 > 0 ? baseRows.reduce((a, v) => a + v.rutDisi, 0) / t30 : 0.12;
+    const target = b30 * workScale * r.jit(0.03);
+    const perDay = target / Math.max(factorSum, 1e-9);
+    let rutIciSum = 0;
+    let rutDisiSum = 0;
+    for (const gun of days) {
+      const toplam = Math.round(perDay * workdayFactor(gun) * r.rand(0.85, 1.15));
+      if (toplam <= 0) continue;
+      const rutDisi = Math.min(toplam, Math.round(toplam * rutDisiPay * r.rand(0.7, 1.3)));
+      visitDaily.push({ gun, toplam, rutIci: toplam - rutDisi, rutDisi, distId: dist.distKod });
+      rutIciSum += toplam - rutDisi;
+      rutDisiSum += rutDisi;
+    }
+    distVisits.set(dist.distKod, rutIciSum + rutDisiSum);
+
+    let sip = 0;
+    for (const [tip, ziyaret] of [
+      ["Rut İçi", rutIciSum],
+      ["Rut Dışı", rutDisiSum],
+    ] as const) {
+      const bc = baseConv(dist.distKod, tip);
+      const sipRate = bc && bc.ziyaret > 0 ? (bc.siparisli / bc.ziyaret) * r.jit(0.03) : 0.55;
+      const fatRate = bc && bc.siparisli > 0 ? (bc.faturali / bc.siparisli) * r.jit(0.01) : 0.9;
+      const irsRate = bc && bc.faturali > 0 ? (bc.irsaliyeli / bc.faturali) * r.jit(0.02) : 0.7;
+      const siparisli = Math.min(ziyaret, Math.round(ziyaret * sipRate));
+      const faturali = Math.min(siparisli, Math.round(siparisli * fatRate));
+      const irsaliyeli = Math.min(faturali, Math.round(faturali * irsRate));
+      conversion.push({ distId: dist.distKod, tip, ziyaret, siparisli, faturali, irsaliyeli });
+      sip += siparisli;
+    }
+    distSiparisli.set(dist.distKod, sip);
+  }
+
+  // Temsilciler — aynı kişiler; dist toplamları 30g paylarıyla bölüşülür.
+  const reps: RepPerformanceRawRow[] = [];
+  for (const dist of DISTRIBUTORS) {
+    const baseReps = base.reps.filter((x) => x.distId === dist.distKod);
+    if (baseReps.length === 0) continue;
+    const ziyaretParts = splitTotal(distVisits.get(dist.distKod) ?? 0, baseReps.map((x) => x.ziyaret * r.jit(0.04)));
+    const uniqueParts = splitTotal(distVisited.get(dist.distKod) ?? 0, baseReps.map((x) => x.uniqueMusteri * r.jit(0.04)));
+    const aktifParts = splitTotal(distAktif.get(dist.distKod) ?? 0, baseReps.map((x) => x.aktifMusteri * r.jit(0.04)));
+    baseReps.forEach((x, k) => {
+      const ziyaret = ziyaretParts[k]!;
+      const rate = x.ziyaret > 0 ? x.siparisliZiyaret / x.ziyaret : 0.55;
+      const siparisliZiyaret = Math.min(ziyaret, Math.round(ziyaret * rate * r.jit(0.04)));
+      reps.push({
+        ...x,
+        ziyaret,
+        uniqueMusteri: uniqueParts[k]!,
+        aktifMusteri: aktifParts[k]!,
+        siparisliZiyaret,
+        donusumPct: ziyaret > 0 ? Number(((siparisliZiyaret / ziyaret) * 100).toFixed(2)) : 0,
+        rutDisiPct: Number(Math.min(40, x.rutDisiPct * r.jit(0.1)).toFixed(2)),
+      });
+    });
+  }
+
+  const distributors: DistributorComparisonRawRow[] = base.distributors.map((d) => {
+    const ziyaret = distVisits.get(d.distKod) ?? 0;
+    const siparisli = distSiparisli.get(d.distKod) ?? 0;
+    return {
+      ...d,
+      ziyaret,
+      kapsananMusteri: distVisited.get(d.distKod) ?? 0,
+      donusumPct: ziyaret > 0 ? Number(((siparisli / ziyaret) * 100).toFixed(2)) : 0,
+    };
+  });
+
+  return {
+    visitDaily,
+    // Core: sabit son 7g KPI — seçili dönemden bağımsız.
+    kpi: base.kpi,
+    coverage,
+    reps,
+    conversion,
+    distributors,
+    generatedAt: base.generatedAt,
+  };
+}
+
 /**
  * Saha Operasyon (Dashboard #5) demo cache'ini pre-bake eder.
  * `getWietnauerSahaSnapshot()` varsayılan parametrelerle çağrıldığında
@@ -389,11 +554,15 @@ function buildBundle(): RawSahaBundle {
 export function seedSaha(): void {
   const bundle = buildBundle();
   cachedWrite(CACHE_DOMAIN, CACHE_KEY, bundle, 900);
+  // GlobalDonemFilter preset'leri (mtd/ytd/q1/q2/q3): `v9-<from>_<to>-all`.
+  for (const w of PRESET_WINDOWS) {
+    cachedWrite(CACHE_DOMAIN, windowCacheKey(w), deriveSahaBundle(bundle, w), 900);
+  }
   console.log(
     `[demo-seed/saha] cache_entries yazıldı: domain="${CACHE_DOMAIN}" key="${CACHE_KEY}" ` +
       `(visitDaily=${bundle.visitDaily.length}, reps=${bundle.reps.length}, ` +
       `distributors=${bundle.distributors.length}, coverage=${bundle.coverage.length}, ` +
-      `conversion=${bundle.conversion.length})`,
+      `conversion=${bundle.conversion.length}) + ${PRESET_WINDOWS.length} dönem preset'i`,
   );
 }
 

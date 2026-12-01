@@ -10,6 +10,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "../../..");
 
 import { Hono } from "hono";
+import type { Context } from "hono";
 import { cors } from "hono/cors";
 import { serve } from "@hono/node-server";
 import { z } from "zod";
@@ -34,7 +35,8 @@ import {
   periyotToPeriodDays,
   getMapFacets,
   getCustomerReorder,
-  resolveDemoReorderCustomer,
+  getDemoCustomerReorder,
+  buildDemoExplainResponse,
   getWietnauerYonetimSnapshot,
   getWietnauerMarkaSnapshot,
   getWietnauerAktivasyonSnapshot,
@@ -125,6 +127,7 @@ import {
   // Güvenli setup modu (Faz A Dalga 2) — bkz. packages/core/src/tenant/setup-mode.ts.
   isTenantFullyMissing,
   resolveActiveTenantId,
+  snapDemoDateRangeForAnchor,
 } from "@enroute/core";
 
 // `adminUsername` — merkezi admin-gate middleware'inin (aşağıda,
@@ -933,6 +936,11 @@ app.post("/api/radars/:id/explain", async (c) => {
     if (!question) {
       return c.json({ error: "question required" }, 400);
     }
+    // Demo tenant (MSSQL/LLM yok): müşteri kartı sorusundaki LNGKOD'dan
+    // deterministik müşteri analizi; id yoksa portföy geneli analiz.
+    if (DEMO_DATA) {
+      return c.json(buildDemoExplainResponse(question, localeFromRequest(c)));
+    }
     const agentRun = await runAgent(question);
     if (!agentRun.final) {
       // Agent loop exhausted MAX_ITERATIONS or gave up without a successful
@@ -1187,6 +1195,8 @@ app.post("/api/map/sync", async (c) => {
   const session = await verifySession(tokenFromRequest(c));
   if (!session) return c.json({ error: "Oturum gerekli" }, 401);
   if (!isAdminUser(session.username)) return c.json({ error: "Yetki yok" }, 403);
+  // Demo: harita aynası sentetik seed — MSSQL senkronu yok, mevcut durumu dön.
+  if (DEMO_DATA) return c.json(getSyncStatus(REPO_ROOT));
   try {
     // invalidateKomuta:false — map sync komuta'nın MSSQL kaynağını değiştirmez
     // (komuta yerel müşteri aynasını okumaz); komuta yalnız kendi forceRefresh
@@ -1268,7 +1278,7 @@ app.post("/api/map/customers/:id/foresight", async (c) => {
     const windowDays = Number.isFinite(body.windowDays)
       ? Math.max(7, Math.min(30, Math.floor(body.windowDays!)))
       : 14;
-    const forceRefresh = body.refresh === true || c.req.query("refresh") === "1";
+    const forceRefresh = !DEMO_DATA && (body.refresh === true || c.req.query("refresh") === "1");
     const locale = localeFromRequest(c);
     const result = await runForesight(id, label, windowDays, { forceRefresh, locale });
     return c.json(result);
@@ -1298,16 +1308,11 @@ app.get(
     scopeFromRequest,
     customerInScope: (musteriKod, allowedDistKods) =>
       customerInScope(REPO_ROOT, musteriKod, allowedDistKods),
-    // Demo tenant: harita müşterileri sentetik (map_customers, PERNOD_TEST'te
-    // yok). Sentetik id'yi gerçek aktif müşteriye eşleyip reorder'ı onun için
-    // hesapla (illüstratif). Gerçek tenant'ta sarmalama YOK — motor değişmez.
-    getCustomerReorder: DEMO_DATA
-      ? async (options) =>
-          getCustomerReorder({
-            ...options,
-            musteriKod: await resolveDemoReorderCustomer(options.musteriKod),
-          })
-      : getCustomerReorder,
+    // Demo tenant: harita müşterileri sentetik (map_customers) ve MSSQL yok —
+    // öneriler müşterinin harita satırından deterministik sentezlenir (tüm
+    // v1+v2 bölümleri dolu). Gerçek tenant'ta motor AYNEN çalışır.
+    getCustomerReorder: DEMO_DATA ? getDemoCustomerReorder : getCustomerReorder,
+    localeFromRequest,
     scopeSingleDistId,
     checkRateLimit,
     clientIp,
@@ -1460,6 +1465,17 @@ app.post("/api/refresh-all", async (c) => {
 // wiring'i (`runReadOnly`, `connectWithMssql`).
 // ---------------------------------------------------------------------------
 
+// Demo tenant (MSSQL yok): canlı şema kontrolü yapılamaz. GET uçları mevcut
+// config'i + adayları "canlı kontrol yok" (boş satır dönen sahte runner) ile
+// döner; önizleme/kaydet/bağlantı-testi okunur bir mesajla reddedilir.
+const DEMO_ADMIN_NOTE =
+  "Demo ortamı: canlı veritabanı bağlantısı yok — aday kontrolü, önizleme ve kaydetme devre dışı.";
+const demoSchemaRun = async (): Promise<{ rows: Record<string, unknown>[] }> => ({ rows: [] });
+const adminSchemaRun = DEMO_DATA ? demoSchemaRun : runReadOnly;
+function demoAdminBlocked(c: Context) {
+  return c.json({ error: DEMO_ADMIN_NOTE, demo: true }, 403);
+}
+
 const CustomerBreakdownInputBody = z.object({
   table: z.string().min(1),
   joinColumn: z.string().min(1),
@@ -1469,7 +1485,8 @@ const CustomerBreakdownInputBody = z.object({
 // GET — mevcut kırılım + küratörlü aday listesi (her biri canlı VAR/YOK).
 app.get("/api/admin/config/customer-breakdown", async (c) => {
   try {
-    return c.json(await getCustomerBreakdownConfigMeta(runReadOnly));
+    const meta = await getCustomerBreakdownConfigMeta(adminSchemaRun);
+    return c.json(DEMO_DATA ? { ...meta, demo: true, note: DEMO_ADMIN_NOTE } : meta);
   } catch (err) {
     console.error("[/api/admin/config/customer-breakdown GET] failed:", err);
     return c.json({ error: (err as Error).message }, 500);
@@ -1479,6 +1496,7 @@ app.get("/api/admin/config/customer-breakdown", async (c) => {
 // POST preview — seçilen aday için canlı önizleme (örnek değer + match-rate +
 // tip bayrağı). Henüz DİSKE HİÇBİR ŞEY YAZMAZ — salt-okunur bir "dene" adımı.
 app.post("/api/admin/config/customer-breakdown/preview", async (c) => {
+  if (DEMO_DATA) return demoAdminBlocked(c);
   try {
     const body = CustomerBreakdownInputBody.extend({
       sampleLimit: z.number().int().min(1).max(50).optional(),
@@ -1499,6 +1517,7 @@ app.post("/api/admin/config/customer-breakdown/preview", async (c) => {
 // POST kaydet — allowlist + canlı-şema doğrulaması geçmezse 422 (bozuk config
 // diske YAZILMAZ); geçerse atomik yaz → senkron cache invalidate → audit.
 app.post("/api/admin/config/customer-breakdown", async (c) => {
+  if (DEMO_DATA) return demoAdminBlocked(c);
   try {
     const body = CustomerBreakdownInputBody.parse(await c.req.json());
     await saveCustomerBreakdownOverride({
@@ -1546,7 +1565,8 @@ const ProductBreakdownInputBody = z.object({
 // GET — mevcut ürün/marka kırılımı + küratörlü aday listesi (canlı VAR/YOK).
 app.get("/api/admin/config/product-breakdown", async (c) => {
   try {
-    return c.json(await getProductBreakdownConfigMeta(runReadOnly));
+    const meta = await getProductBreakdownConfigMeta(adminSchemaRun);
+    return c.json(DEMO_DATA ? { ...meta, demo: true, note: DEMO_ADMIN_NOTE } : meta);
   } catch (err) {
     console.error("[/api/admin/config/product-breakdown GET] failed:", err);
     return c.json({ error: (err as Error).message }, 500);
@@ -1555,6 +1575,7 @@ app.get("/api/admin/config/product-breakdown", async (c) => {
 
 // POST preview — seçilen aday için canlı önizleme. DİSKE HİÇBİR ŞEY YAZMAZ.
 app.post("/api/admin/config/product-breakdown/preview", async (c) => {
+  if (DEMO_DATA) return demoAdminBlocked(c);
   try {
     const body = ProductBreakdownInputBody.extend({
       sampleLimit: z.number().int().min(1).max(50).optional(),
@@ -1573,6 +1594,7 @@ app.post("/api/admin/config/product-breakdown/preview", async (c) => {
 // POST kaydet — allowlist + canlı-şema doğrulaması geçmezse 422; geçerse
 // atomik yaz → senkron cache invalidate → audit.
 app.post("/api/admin/config/product-breakdown", async (c) => {
+  if (DEMO_DATA) return demoAdminBlocked(c);
   try {
     const body = ProductBreakdownInputBody.parse(await c.req.json());
     await saveProductBreakdownOverride({
@@ -1620,7 +1642,8 @@ const RegionBreakdownInputBody = z.object({
 // GET — mevcut bölge kırılımı + küratörlü aday listesi (canlı VAR/YOK).
 app.get("/api/admin/config/region-breakdown", async (c) => {
   try {
-    return c.json(await getRegionBreakdownConfigMeta(runReadOnly));
+    const meta = await getRegionBreakdownConfigMeta(adminSchemaRun);
+    return c.json(DEMO_DATA ? { ...meta, demo: true, note: DEMO_ADMIN_NOTE } : meta);
   } catch (err) {
     console.error("[/api/admin/config/region-breakdown GET] failed:", err);
     return c.json({ error: (err as Error).message }, 500);
@@ -1629,6 +1652,7 @@ app.get("/api/admin/config/region-breakdown", async (c) => {
 
 // POST preview — seçilen aday için canlı önizleme. DİSKE HİÇBİR ŞEY YAZMAZ.
 app.post("/api/admin/config/region-breakdown/preview", async (c) => {
+  if (DEMO_DATA) return demoAdminBlocked(c);
   try {
     const body = RegionBreakdownInputBody.extend({
       sampleLimit: z.number().int().min(1).max(50).optional(),
@@ -1647,6 +1671,7 @@ app.post("/api/admin/config/region-breakdown/preview", async (c) => {
 // POST kaydet — allowlist + canlı-şema doğrulaması geçmezse 422; geçerse
 // atomik yaz → senkron cache invalidate → audit.
 app.post("/api/admin/config/region-breakdown", async (c) => {
+  if (DEMO_DATA) return demoAdminBlocked(c);
   try {
     const body = RegionBreakdownInputBody.parse(await c.req.json());
     await saveRegionBreakdownOverride({
@@ -1766,6 +1791,7 @@ app.get("/api/admin/config/db-connection", (c) => {
 
 // POST test — Security H2: ham mssql hatası ASLA dönmez, yalnız {ok}.
 app.post("/api/admin/config/db-connection/test", async (c) => {
+  if (DEMO_DATA) return c.json({ ok: false, demo: true, note: DEMO_ADMIN_NOTE });
   try {
     const body = DbConnectionBody.parse(await c.req.json());
     return c.json(await testDbConnection(connectWithMssql, body));
@@ -2063,7 +2089,10 @@ function parseDateRange(c: { req: { query: (k: string) => string | undefined } }
   };
   const from = norm(c.req.query("from"));
   const to = norm(c.req.query("to"));
-  if (from && to) return { dateFrom: from, dateTo: to }; // serbest aralık öncelikli
+  if (from && to) {
+    // Demo (MSSQL yok): serbest aralık, önceden pişirilmiş en yakın döneme eşlenir.
+    return DEMO_DATA ? snapDemoDateRangeForAnchor(from, to, anchorToday()) : { dateFrom: from, dateTo: to };
+  }
   const donem = (c.req.query("donem") ?? "").trim().toLowerCase();
   if (donem && donem !== "son30g") {
     const r = resolveDonem(donem);

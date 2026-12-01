@@ -19,7 +19,11 @@
 import { getTenantConfig } from "./tenant/index.js";
 
 export function isDemoMasking(): boolean {
-  return getTenantConfig().demoData === true;
+  const t = getTenantConfig();
+  // Tamamen sentetik demo verisinde maskeleme gereksiz ve zararlı: maskelenen
+  // (Cockpit/V3) ile maskelenmeyen (harita, filtreler, AI metinleri) yüzeyler
+  // aynı markayı/distribütörü farklı adlarla gösterir.
+  return t.demoData === true && t.demoMaskNames !== false;
 }
 
 // FNV-1a — küçük, deterministik, bağımlılıksız.

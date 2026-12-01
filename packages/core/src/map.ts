@@ -11,6 +11,15 @@ import { isVolumeDisabled, emptyVolumeSelect } from "./volume.js";
 // yellow/green) çakışmasın diye alias'lanır.
 import type { RiskTier as VisitOrderRiskTier, RiskConfig } from "./tenant/types.js";
 import { factYearClause } from "./fact-year.js";
+import { demoTodayIso, isoDaysBefore, resolveDemoRepoRoot } from "./demo/customer-data.js";
+
+// Demo (fmcg-demo) "AI Analizi" üreteci — server.ts `/api/radars/:id/explain`
+// demo dalı kullanır (paket kökü `export * from "./map.js"` ile yayınlar).
+export {
+  buildDemoExplainResponse,
+  parseExplainCustomerId,
+  type DemoExplainResponse,
+} from "./demo/customer-explain.js";
 
 /**
  * `allowedDistKods` (null → merkez, dizi → dist scope) SQLite `dist_kod`
@@ -1834,7 +1843,7 @@ export async function getCustomerDetail(
   // Demo tenant — MSSQL yok, SQLite mirror'dan sentezle. Müşteri kartı
   // ziyaret + tahsilat + belge sayılarını gerçekçi şekilde gösterir.
   const tenant = getTenantConfig();
-  if (tenant.id === "fmcg-demo") {
+  if (tenant.id === "fmcg-demo" || tenant.demoData) {
     return loadCustomerDetailFromMirror(id, d);
   }
 
@@ -1862,8 +1871,8 @@ export async function getCustomerDetail(
  *   - belge sayıları: her ziyarette ~1 fatura + 1 irsaliye + 0.5 sipariş
  */
 function loadCustomerDetailFromMirror(id: number, _days: number): CustomerDetail {
-  const repoRoot = process.cwd();
-  const db = getLocalDb(repoRoot);
+  // cwd farklı olsa da tenant SQLite'ı doğru kökten açılır (bkz. resolveDemoRepoRoot).
+  const db = getLocalDb(resolveDemoRepoRoot());
   const row = db
     .prepare(
       `SELECT ciro_30d, fatura_30d, ziyaret_90d,
@@ -1902,20 +1911,12 @@ function loadCustomerDetailFromMirror(id: number, _days: number): CustomerDetail
   const ziyaretIrsaliyeSayisi = ziyaret30;
   const ziyaretSiparisSayisi = Math.round(ziyaret30 * 0.5);
 
-  // Tarihler — gün sayısı geri sayarak demo tarihi 2026-04-17'ye göre.
-  const demoToday = new Date("2026-04-17T00:00:00Z").getTime();
+  // Tarihler — gün sayısı DEMO_DATE (yoksa currentDate()) anchor'ından geri sayılır.
+  const today = demoTodayIso();
   const sonFaturaTarihi =
-    row.days_since_last_sale !== null
-      ? new Date(demoToday - row.days_since_last_sale * 86_400_000)
-          .toISOString()
-          .slice(0, 10)
-      : null;
+    row.days_since_last_sale !== null ? isoDaysBefore(today, row.days_since_last_sale) : null;
   const sonZiyaretTarihi =
-    row.days_since_last_visit !== null
-      ? new Date(demoToday - row.days_since_last_visit * 86_400_000)
-          .toISOString()
-          .slice(0, 10)
-      : null;
+    row.days_since_last_visit !== null ? isoDaysBefore(today, row.days_since_last_visit) : null;
 
   return {
     ciro30,
@@ -2103,6 +2104,37 @@ export async function listMapCityYoY(
     return [];
   }
 
+  const rows = getTenantConfig().demoData
+    ? loadDemoCityYoYRows(allowedDistKods)
+    : await fetchCityYoYRowsFromMssql(allowedDistKods);
+  return aggregateCityYoY(rows, master, region);
+}
+
+/** Şehir-bazlı ham YoY satırı (sehir ham adı + son30 / geçen yıl aynı 30g). */
+type CityYoYRawRow = { sehir: unknown; ciro: unknown; ciroPrev: unknown };
+
+/**
+ * Demo tenant (MSSQL yok): şehir bazlı YoY SQLite `map_customers`'tan —
+ * ciro = Σciro_30d, ciroPrev = Σciro_yoy_30d (geçen yıl aynı 30g). Dist-scope
+ * aynı `sqliteDistFilter` ile uygulanır.
+ */
+function loadDemoCityYoYRows(allowedDistKods: number[] | null | undefined): CityYoYRawRow[] {
+  const db = getLocalDb(resolveDemoRepoRoot());
+  return db
+    .prepare(
+      `SELECT sehir,
+              SUM(COALESCE(ciro_30d, 0))     AS ciro,
+              SUM(COALESCE(ciro_yoy_30d, 0)) AS ciroPrev
+       FROM map_customers
+       WHERE sehir IS NOT NULL AND sehir <> ''${sqliteDistFilter(allowedDistKods)}
+       GROUP BY sehir`,
+    )
+    .all() as CityYoYRawRow[];
+}
+
+async function fetchCityYoYRowsFromMssql(
+  allowedDistKods: number[] | null | undefined,
+): Promise<CityYoYRawRow[]> {
   const scope = scopeFromAllowed(allowedDistKods);
   const distClause = distFilterClause(scope, "f.LNGDISTKOD");
 
@@ -2136,9 +2168,15 @@ export async function listMapCityYoY(
     FULL OUTER JOIN onceki o ON o.sehir = s.sehir
   `;
   const out = await runReadOnly(sql, { limit: 500, timeoutMs: 60_000 });
-  console.info(
-    `[map city-yoy] SQL ${out.rows.length} ham şehir döndü (region filter JS'de uygulanacak: ${region ?? "yok"})`,
-  );
+  console.info(`[map city-yoy] SQL ${out.rows.length} ham şehir döndü (region filter JS'de uygulanacak)`);
+  return out.rows as CityYoYRawRow[];
+}
+
+function aggregateCityYoY(
+  rows: CityYoYRawRow[],
+  master: Awaited<ReturnType<typeof loadRegionMaster>>,
+  region: string | undefined,
+): MapCityYoY[] {
 
   // Customer.sehir → master province_norm match (Komuta'nın matchProvince
   // mantığı ile aynı). Birden fazla raw sehir aynı province'a düşerse
@@ -2165,7 +2203,7 @@ export async function listMapCityYoY(
   const byProvince = new Map<string, { ciro: number; ciroPrev: number; rawSehir: string }>();
   const unmatched: string[] = [];
   const droppedByRegion: string[] = [];
-  for (const row of out.rows) {
+  for (const row of rows) {
     const raw = String(row.sehir ?? "").trim();
     if (!raw) continue;
     const matched = matchProvince(raw);

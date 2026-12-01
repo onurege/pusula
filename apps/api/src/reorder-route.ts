@@ -25,7 +25,11 @@ export type ReorderRouteDeps = {
     musteriKod: number;
     allowedDistKods?: number[] | null;
     distId?: number | null;
+    /** İstek dili (yalnız demo üreteci kullanır; gerçek motor yok sayar). */
+    locale?: "tr" | "en";
   }) => Promise<ReorderResult>;
+  /** Opsiyonel — verilirse `locale` `getCustomerReorder`'a iletilir. */
+  localeFromRequest?: (c: Context) => "tr" | "en";
   scopeSingleDistId: (scope: TenantScope) => number | null;
   checkRateLimit: (bucket: string, ip: string, max: number, windowMs: number) => boolean;
   clientIp: (c: Context) => string;
@@ -80,6 +84,7 @@ export function createReorderCustomerHandler(deps: ReorderRouteDeps) {
         musteriKod,
         allowedDistKods: scope.distKods,
         distId: deps.scopeSingleDistId(scope),
+        ...(deps.localeFromRequest ? { locale: deps.localeFromRequest(c) } : {}),
       });
       return c.json(result);
     } catch (err) {
