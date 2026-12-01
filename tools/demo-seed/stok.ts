@@ -61,7 +61,7 @@ function mulberry32(seed: number) {
   };
 }
 
-const rand = mulberry32(20260417);
+const rand = mulberry32(20260731);
 
 function randInt(min: number, max: number): number {
   return Math.floor(min + rand() * (max - min + 1));
@@ -91,10 +91,10 @@ function round(n: number, decimals = 0): number {
 }
 
 // ---------- "Bugün" sabiti ---------------------------------------------------
-// Diğer FMCG demo snapshot'larıyla (komuta v10 "2026-04-17") hizalı sabit
-// tarih — script çalışma anındaki gerçek saatten bağımsız, deterministik
-// tarih hesapları (estimatedStockoutDate, lastInboundDays vb.) için anchor.
-const ANCHOR_DATE = "2026-04-17";
+// Demo anchor DEMO_DATE=2026-07-31 — script çalışma anındaki gerçek saatten
+// bağımsız, deterministik tarih hesapları (estimatedStockoutDate,
+// lastInboundDays vb.) için. Runtime `currentDate()` de bu güne çözülür.
+const ANCHOR_DATE = "2026-07-31";
 
 function addDaysIso(iso: string, days: number): string {
   const d = new Date(`${iso}T00:00:00Z`);
@@ -110,24 +110,47 @@ function daysBetweenIso(fromIso: string, toIso: string): number {
 
 // ---------- FMCG sentetik referans verisi -----------------------------------
 
-// wietnauer-stok.ts satır ~57 dokümantasyonu: "5 bölge
-// (MARMARA/EGE/ANADOLU/AKDENİZ/GÜNEYDOĞU)" — TBLDISTEKGRUP.TXTAD birebir.
-const REGIONS = ["MARMARA", "EGE", "ANADOLU", "AKDENİZ", "GÜNEYDOĞU"] as const;
+// tools/seed-fmcg-demo.ts / yonetim.ts / satis.ts / saha.ts ile AYNI 30
+// distribütör (id = 1000 + index, harita müşterilerinin dist_kod'u) ve AYNI 8
+// Cockpit bölgesi (REGIONS[i % 8]). Ege/Akdeniz kıyı bölgeleri Temmuz
+// anchor'ında `seasonalityFor` → 1.4 "Yaz + kıyı bölge" alır (aşağıda).
+const REGIONS = [
+  "Marmara", "Ege", "Akdeniz", "İç Anadolu",
+  "Karadeniz", "Doğu Anadolu", "Güneydoğu Anadolu", "Kıbrıs",
+] as const;
 
-type DistDef = { id: number; ad: string; region: (typeof REGIONS)[number] };
+const DISTRIBUTOR_NAMES = [
+  "AKSAN GIDA DAĞITIM", "TAÇ DAĞITIM", "MAVİ DAĞITIM", "EGE GIDA",
+  "ANADOLU TİCARET", "PINAR DAĞITIM", "GÜNDOĞAN GIDA", "BEREKET GIDA",
+  "ALTIN DAĞITIM", "MARMARA TİCARET", "YILDIZ GIDA", "DOĞU GIDA",
+  "BATI DAĞITIM", "GÜNEŞ GIDA", "ÇINAR DAĞITIM", "GÜVEN TİCARET",
+  "USTA GIDA", "DENIZ GIDA", "ASLAN TİCARET", "EMRE DAĞITIM",
+  "BÜYÜK GIDA", "FATİH GIDA", "OSMAN TİCARET", "CESUR GIDA",
+  "ANATOLİA FOODS", "TURKDAY DAĞITIM", "PIRAMIT GIDA", "ZAFER TİCARET",
+  "AY YILDIZ GIDA", "GÜNEŞ DAĞITIM",
+] as const;
 
-const DISTRIBUTORS: DistDef[] = [
-  { id: 4101, ad: "Marmara Gıda Dağıtım A.Ş.", region: "MARMARA" },
-  { id: 4102, ad: "Trakya Perakende Toptan", region: "MARMARA" },
-  { id: 4103, ad: "Ege Toptan Gıda Ltd.", region: "EGE" },
-  { id: 4104, ad: "Ege Sahil Dağıtım", region: "EGE" },
-  { id: 4105, ad: "Anadolu Ticaret Dağıtım", region: "ANADOLU" },
-  { id: 4106, ad: "Orta Anadolu Toptan A.Ş.", region: "ANADOLU" },
-  { id: 4107, ad: "Akdeniz FMCG Lojistik", region: "AKDENİZ" },
-  { id: 4108, ad: "Çukurova Gıda Dağıtım", region: "AKDENİZ" },
-  { id: 4109, ad: "Güneydoğu Ticaret ve Dağıtım", region: "GÜNEYDOĞU" },
-  { id: 4110, ad: "Fırat Gıda Toptan", region: "GÜNEYDOĞU" },
-];
+type DistDef = { id: number; ad: string; region: string; /** ortalama dist = 1 */ scale: number };
+
+const DISTRIBUTORS: DistDef[] = (() => {
+  // Pareto ağırlık (yonetim.ts deseni) — büyük dist'te günlük talep yüksek.
+  const raw = DISTRIBUTOR_NAMES.map((_, i) => Math.pow(0.905, i) * randFloat(0.82, 1.18));
+  const mean = raw.reduce((a, b) => a + b, 0) / raw.length;
+  return DISTRIBUTOR_NAMES.map((ad, i) => ({
+    id: 1000 + i,
+    ad,
+    region: REGIONS[i % REGIONS.length]!,
+    scale: raw[i]! / mean,
+  }));
+})();
+
+/** Yaz + kıyı bölge (Ege/Akdeniz) — wietnauer-stok.ts `seasonalityFor` ile aynı kural (Temmuz). */
+function seasonalityForRegion(region: string): { factor: number; reason: string | null } {
+  const r = region.toLocaleUpperCase("tr");
+  return r.includes("EGE") || r.includes("AKDEN")
+    ? { factor: 1.4, reason: "Yaz + kıyı bölge" }
+    : { factor: 1, reason: null };
+}
 
 type ProductDef = {
   skuId: number;
@@ -168,6 +191,7 @@ type Archetype = "critical" | "risk" | "watch" | "healthy" | "unknown";
  *   critical ≤7g · risk ≤14g · watch ≤30g · healthy >30g · unknown = sinyal yok.
  */
 function buildRow(product: ProductDef, dist: DistDef): WietnauerStockSkuRow {
+  const seasonality = seasonalityForRegion(dist.region);
   const archetype = pickWeighted<Archetype>([
     { item: "critical", weight: 15 },
     { item: "risk", weight: 20 },
@@ -226,8 +250,8 @@ function buildRow(product: ProductDef, dist: DistDef): WietnauerStockSkuRow {
       demandPattern: "unknown",
       crostonDailyQty: 0,
       trendFactor: 1,
-      seasonalityFactor: 1,
-      seasonalityReason: null,
+      seasonalityFactor: seasonality.factor,
+      seasonalityReason: seasonality.reason,
       forecastDailyQty: 0,
       daysLeft: null,
       estimatedStockoutDate: null,
@@ -266,13 +290,18 @@ function buildRow(product: ProductDef, dist: DistDef): WietnauerStockSkuRow {
 
   // Marka/kategori ölçeğine + bölgesel dalgalanmaya göre günlük talep, sonra
   // stok = talep × hedef kalan gün (riskTier eşikleriyle tutarlı daysLeft).
-  const forecastDailyQty = round(product.dailyScale * randFloat(0.5, 1.8), 3);
+  // forecast = croston × trend × mevsimsellik (kıyı bölgede yaz ×1.4).
+  const forecastDailyQty = round(
+    product.dailyScale * dist.scale * randFloat(0.6, 1.5) * seasonality.factor,
+    3,
+  );
   const onHandQty = round(forecastDailyQty * daysLeftTarget);
   const daysLeft = round(onHandQty / forecastDailyQty, 1);
 
   const trendFactor = round(Math.min(2, Math.max(0.5, randFloat(0.6, 1.7))), 2);
-  const seasonalityFactor = 1; // ANCHOR_DATE (17 Nis) Ramazan/yaz/Aralık pencerelerinin dışında.
-  const seasonalityReason: string | null = null;
+  // ANCHOR_DATE (31 Tem): Ramazan/Aralık dışında; Ege/Akdeniz → yaz + kıyı.
+  const seasonalityFactor = seasonality.factor;
+  const seasonalityReason = seasonality.reason;
   // forecastDailyQty = crostonDailyQty × trendFactor × seasonalityFactor
   const crostonDailyQty = round(forecastDailyQty / trendFactor / seasonalityFactor, 3);
   const soldQty180d = round(crostonDailyQty * 180);
@@ -371,9 +400,23 @@ function buildRow(product: ProductDef, dist: DistDef): WietnauerStockSkuRow {
   };
 }
 
+/** wietnauer-stok.ts `riskOrder` ile aynı. */
+const RISK_ORDER: Record<StockRiskTier, number> = { critical: 0, risk: 1, watch: 2, healthy: 3, unknown: 4 };
+
+// Büyük dist'ler tüm SKU'ları taşır; küçük dist'lerde bazı SKU'lar listelenmez
+// (gerçek dağıtım ağı gibi). Sıralama `fetchStockRows` ile birebir: risk tier →
+// daysLeft ↑ → soldQty90d ↓ (`critical` listesi ve "İlk Bitecek" tablosu
+// bu sıraya güvenir).
 const allRows: WietnauerStockSkuRow[] = PRODUCTS.flatMap((product) =>
-  DISTRIBUTORS.map((dist) => buildRow(product, dist)),
-);
+  DISTRIBUTORS.filter((dist) => dist.scale >= 0.8 || rand() < 0.8).map((dist) => buildRow(product, dist)),
+).sort((a, b) => {
+  const tierDelta = RISK_ORDER[a.riskTier] - RISK_ORDER[b.riskTier];
+  if (tierDelta !== 0) return tierDelta;
+  const aDays = a.daysLeft ?? Number.POSITIVE_INFINITY;
+  const bDays = b.daysLeft ?? Number.POSITIVE_INFINITY;
+  if (aDays !== bDays) return aDays - bDays;
+  return b.soldQty90d - a.soldQty90d;
+});
 
 // ---------- Bundle & seed fonksiyonu ----------------------------------------
 

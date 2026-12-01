@@ -42,6 +42,11 @@ export const FMCG_DEMO_CONFIG: TenantConfig = {
 
   },
 
+  // Stratejik marka takibi (Marka ekranı zoom kartları + Aktivasyon/Yönetim
+  // işaretleri). Demo seed'leri (tools/demo-seed/marka.ts, aktivasyon.ts)
+  // cache anahtarını bu listeden türetir — değişirse seed yeniden koşulmalı.
+  strategicBrands: ["ÇİKOMASTER", "KAHVELİDER", "TEMİZ-YOL"],
+
   // Demo data ayrı dosyaya yazılır — Pernod canlı verisi etkilenmez.
   sqliteFileName: "fmcg-demo.sqlite",
 

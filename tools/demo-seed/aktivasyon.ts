@@ -33,25 +33,33 @@
  * dosyanın kapsamı DIŞINDA, dokunulmadı). Yani eksik olan tek şey bu cache
  * anahtarıydı; SQLite tablo şeması için ek çözüm gerekmiyor.
  *
- * Senaryo (sentetik, deterministik xorshift32 — Math.random YOK):
- *   - Panel A: ~900 aktif + ~800 önceki-90g müşteri, FMCG kanal segmentleri
- *     (Zincir Market/Bakkal/Mini Market/Horeca/Okul Kantini/Hipermarket) —
- *     hafif büyüme (aktif > önceki).
- *   - Panel B (pasifleşen müşteri): önceki 90g'de vardı, son 90g'de yok —
- *     yüksek geçmiş cirolu birkaç "kayıp risk" müşterisi dahil (aynı zamanda
- *     SQLite tabanlı "yeniden kazanım" panelinin anlatısıyla tutarlı olacak
- *     şekilde ciro/marka hikâyesi kurgulandı).
- *   - Panel C (stratejik marka sessizliği): karma FMCG marka havuzundan
- *     (ÇİKOMASTER, GOFRETKING, KAHVELİDER, TEMİZ-YOL, JELSTAR, ...) her marka
- *     için toplam/sessiz müşteri sayısı — bazı markalarda belirgin sessizlik
- *     (%50+) anlatısı.
+ * Senaryo (sentetik, deterministik xorshift32 — Math.random YOK; tüm tarihler
+ * DEMO_DATE=2026-07-31 anchor'ına göre):
+ *   - Panel A: 9.300 aktif (son 90g) / 9.110 önceki-90g müşteri (+%2.1),
+ *     segment = birleşik ek saha (segment.ts `EK_SAHA_LABELS`), dist =
+ *     1000+i (30 dist, Pareto). Yönetim Kurulu portföyüyle (~10.8K müşteri,
+ *     ~8K 30g aktif) aynı mertebe.
+ *   - Panel B: 690 pasifleşen müşteri (Panel A'daki pasifleşenlerle AYNI id'ler),
+ *     son satış anchor −91..−178 gün → sessizGun 91-178.
+ *   - Panel C: 8 marka × 30 dist alıcı/sessiz — KAHVELİDER/TEMİZ-YOL/JELSTAR'da
+ *     belirgin sessizlik (%38-47).
  */
-import { cachedWrite } from "@enroute/core";
+import { cachedWrite, getTenantConfig } from "@enroute/core";
+/** Fetcher'ın stratKey kuralı (wietnauer-marka/aktivasyon.ts) — tenant strategicBrands'ten. */
+function demoStratKey(): string {
+  const key = (getTenantConfig().strategicBrands ?? [])
+    .map((b) => b.toLocaleLowerCase("tr"))
+    .sort()
+    .join("|");
+  return key || "none";
+}
+
+import { EK_SAHA_LABELS } from "./segment";
 
 // ---------- Cache hedefi (wietnauer-aktivasyon.ts ile birebir) --------------
 
 const CACHE_DOMAIN = "wietnauer-aktivasyon";
-const CACHE_KEY = "v5-90g-none-all";
+const cacheKey = (): string => `v5-90g-${demoStratKey()}-all`;
 
 // ---------- Yerel tip kopyaları (wietnauer-aktivasyon.ts export etmiyor) ----
 
@@ -98,7 +106,7 @@ function makeRng(seed: number) {
     return ((s >>> 0) % 1_000_000_000) / 1_000_000_000;
   };
 }
-const rng = makeRng(20260417);
+const rng = makeRng(20260731);
 const rand = (min: number, max: number) => min + rng() * (max - min);
 const randInt = (min: number, max: number) => Math.floor(rand(min, max + 1));
 function pick<T>(arr: readonly T[]): T {
@@ -116,15 +124,34 @@ function pickWeighted<T>(arr: readonly { item: T; weight: number }[]): T {
 
 // ---------- Sabit havuzlar (FMCG demo taksonomisiyle tutarlı) ---------------
 
-const SEGMENTS = [
-  { item: "Zincir Market", weight: 18 },
-  { item: "Bakkal", weight: 28 },
-  { item: "Mini Market", weight: 22 },
-  { item: "Horeca", weight: 12 },
-  { item: "Okul Kantini", weight: 9 },
-  { item: "Hipermarket", weight: 6 },
-  { item: "(Tanımsız)", weight: 5 },
-] as const;
+/** Demo anchor — runtime `currentDate()` DEMO_DATE=2026-07-31 23:59:59'a çözülür;
+ *  `sessizGun` = anchor − sonSatisTarihi. Gerçek saat (Date.now) KULLANILMAZ. */
+const DEMO_DATE = "2026-07-31";
+
+/**
+ * Panel A segmenti `getCustomerBreakdownMeta()` kaynağından gelir — Segment
+ * ekranındaki "Müşteri Ek Saha" (birleşik ek saha) ve Saha Panel B ile AYNI
+ * etiket evreni (tools/demo-seed/segment.ts `EK_SAHA_LABELS`). Ağırlıklar
+ * 90g aktif müşteri dağılımı.
+ */
+const SEGMENTS: readonly { item: string; weight: number }[] = [
+  { item: EK_SAHA_LABELS[0], weight: 49 },
+  { item: EK_SAHA_LABELS[1], weight: 7 },
+  { item: EK_SAHA_LABELS[2], weight: 16 },
+  { item: EK_SAHA_LABELS[3], weight: 13 },
+  { item: EK_SAHA_LABELS[4], weight: 7 },
+  { item: EK_SAHA_LABELS[5], weight: 7 },
+  { item: EK_SAHA_LABELS[6], weight: 1 },
+];
+
+// tools/seed-fmcg-demo.ts / yonetim.ts / satis.ts ile AYNI 30 distribütör
+// (id = 1000 + index). Satırlar dist'e Pareto ağırlıkla dağıtılır — dist
+// drill-down (`?distId=`) seçilirse de dolu döner.
+const DIST_COUNT = 30;
+const DIST_WEIGHTS = Array.from({ length: DIST_COUNT }, (_, i) => Math.pow(0.905, i) * rand(0.82, 1.18));
+function pickDistId(): number {
+  return 1000 + pickWeighted(DIST_WEIGHTS.map((weight, i) => ({ item: i, weight })));
+}
 
 const STRATEGIC_BRANDS = [
   "ÇİKOMASTER",
@@ -144,7 +171,7 @@ const CITIES = [
 
 const COMPANY_HEADS = [
   "ASLAN", "GÜVEN", "ALTIN", "ZAFER", "MAVİ", "ANADOLU", "EGE", "GÜNEŞ",
-  "YILDIZ", "DENIZ", "BÜYÜK", "SARP", "DOĞU", "KARTAL", "ÖZ", "AKDENİZ",
+  "YILDIZ", "DENİZ", "BÜYÜK", "SARP", "DOĞU", "KARTAL", "ÖZ", "AKDENİZ",
   "MERT", "ÇINAR", "DEMİR", "PINAR", "TURGUT", "YEŞİL",
 ] as const;
 
@@ -165,112 +192,100 @@ function generateCompanyName(): string {
   return `${head} ${tail}`;
 }
 
-function daysAgoIso(days: number): string {
-  return new Date(Date.now() - days * 86_400_000).toISOString();
+/** DEMO_DATE'ten `days` gün önce, gün içi rastgele saat (ISO). */
+function daysBeforeAnchorIso(days: number): string {
+  const d = new Date(`${DEMO_DATE}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - days);
+  d.setUTCHours(randInt(6, 15), randInt(0, 59), 0, 0);
+  return d.toISOString();
 }
 
 // ---------- Panel A — Aktif Müşteri (90g) -----------------------------------
 
+/** Son 90g & önceki 90g distinct müşteri havuzu — Yönetim Kurulu ~10.8K
+ *  portföy / ~8K 30g aktif ile aynı mertebe. */
+const DEVAM_EDEN = 8_420;
+const YENI_AKTIF = 880;
+const PASIFLESEN = 690;
+
 /**
- * ~900 aktif + ~800 önceki-90g distinct müşteri, segment kırılımıyla.
- * Aktif > önceki → pozitif trend (demo anlatısı: hafif büyüme momentum'u).
+ * Σ aktif = 9.300, önceki = 9.110 → hafif büyüme (+%2.1). Pasifleşen
+ * müşteriler (önceki ✓, şimdi ✗) Panel B satırlarıyla AYNI musteriId'leri
+ * kullanır (1 pasifleşen = 1 sessiz müşteri satırı).
  */
-function buildActiveRows(): ActiveCustomers90dRawRow[] {
+function buildActiveRows(silent: SilentCustomerRawRow[]): ActiveCustomers90dRawRow[] {
   const rows: ActiveCustomers90dRawRow[] = [];
+  const seg = () => pickWeighted(SEGMENTS);
   let musteriId = 800_000;
-
-  // Devam eden aktif müşteriler (hem önceki hem şimdiki dönemde var).
-  for (let i = 0; i < 720; i++) {
-    rows.push({
-      distId: null,
-      musteriId: musteriId++,
-      isAktif: true,
-      isOnceki: true,
-      segment: pickWeighted(SEGMENTS.map((s) => ({ item: s.item, weight: s.weight }))),
-    });
+  for (let i = 0; i < DEVAM_EDEN; i++) {
+    rows.push({ distId: pickDistId(), musteriId: musteriId++, isAktif: true, isOnceki: true, segment: seg() });
   }
-  // Yeni aktifleşen müşteriler (önceki dönemde yoktu, şimdi var).
-  for (let i = 0; i < 180; i++) {
-    rows.push({
-      distId: null,
-      musteriId: musteriId++,
-      isAktif: true,
-      isOnceki: false,
-      segment: pickWeighted(SEGMENTS.map((s) => ({ item: s.item, weight: s.weight }))),
-    });
+  for (let i = 0; i < YENI_AKTIF; i++) {
+    rows.push({ distId: pickDistId(), musteriId: musteriId++, isAktif: true, isOnceki: false, segment: seg() });
   }
-  // Pasifleşen müşteriler (önceki dönemde vardı, şimdi yok) — Panel B'nin
-  // kaynağıyla aynı köken (musteriId aralığı overlap etmiyor, ayrı ID'ler
-  // Panel B'de kullanılıyor; burada sadece Panel A'nın "önceki toplam"ını
-  // doğru büyütmek için ayrı satırlar).
-  for (let i = 0; i < 80; i++) {
-    rows.push({
-      distId: null,
-      musteriId: musteriId++,
-      isAktif: false,
-      isOnceki: true,
-      segment: pickWeighted(SEGMENTS.map((s) => ({ item: s.item, weight: s.weight }))),
-    });
+  for (const s of silent) {
+    rows.push({ distId: s.distId, musteriId: s.id, isAktif: false, isOnceki: true, segment: seg() });
   }
-
   return rows;
 }
 
 // ---------- Panel B — Sessizleşen (Pasifleşen) Müşteri ----------------------
 
 /**
- * ~45 pasifleşen müşteri — önceki 90g'de fatura kesilmiş, son 90g'de sessiz.
- * Yüksek geçmiş cirolu birkaç kayıp-risk müşterisi dahil (yeniden kazanım
- * anlatısıyla tutarlı — yüksek ciro + uzun sessizlik).
+ * Önceki 90g'de (anchor −180..−91 gün) fatura kesilmiş, son 90g'de sessiz
+ * müşteriler. Top 50 (oncekiCiro DESC) ekranda; kalan satırlar dist
+ * drill-down için. Pareto geçmiş ciro — birkaç büyük kayıp, çoğu orta ölçek.
  */
 function buildSilentRows(): SilentCustomerRawRow[] {
   const rows: SilentCustomerRawRow[] = [];
-  let id = 900_000;
-
-  for (let i = 0; i < 45; i++) {
-    // Pareto-ish geçmiş ciro — birkaç büyük kayıp, çoğu orta ölçekli.
-    const oncekiCiro = Math.round(8_000 + Math.pow(rng(), 3) * 180_000);
-    // 91-170 gün önce son satış — "son 90g'de yok" koşuluyla tutarlı,
-    // önceki 90g penceresi (180..90) içinde.
-    const sessizGunBase = randInt(91, 170);
+  for (let i = 0; i < PASIFLESEN; i++) {
+    const oncekiCiro = Math.round(4_000 + Math.pow(rng(), 3.2) * 240_000);
+    const sessizGun = randInt(91, 178);
     rows.push({
-      id: id++,
-      distId: null,
+      id: 900_000 + i,
+      distId: pickDistId(),
       unvan: generateCompanyName(),
       sehir: pick(CITIES),
-      sonSatisTarihi: daysAgoIso(sessizGunBase),
+      sonSatisTarihi: daysBeforeAnchorIso(sessizGun),
       oncekiCiro,
       sonMarka: pick(STRATEGIC_BRANDS),
     });
   }
-
   return rows;
 }
 
 // ---------- Panel C — Stratejik Marka Sessizliği ----------------------------
 
 /**
- * Her stratejik marka için toplam/sessiz müşteri — bazı markalarda (KAHVELİDER,
- * TEMİZ-YOL) belirgin sessizlik oranı (%50+) anlatısı kurgulandı.
+ * Her marka için 180g alıcı / son 90g sessiz müşteri — KAHVELİDER, TEMİZ-YOL
+ * ve JELSTAR'da belirgin sessizlik (%40+) anlatısı. Dist bazlı satırlar
+ * (scope sonrası SUM ile toplanır).
  */
 function buildStrategicSilenceRows(): StrategicBrandSilenceRawRow[] {
-  const sessizPctByBrand: Record<string, number> = {
-    "ÇİKOMASTER": 0.18,
-    "GOFRETKING": 0.24,
-    "KAHVELİDER": 0.58,
-    "ÇIKIRBİS": 0.31,
-    "MISIRKING": 0.22,
-    "TAMMAVİ": 0.27,
-    "TEMİZ-YOL": 0.52,
-    "JELSTAR": 0.44,
+  const brand: Record<string, { alici: number; sessizPct: number }> = {
+    "ÇİKOMASTER": { alici: 6_100, sessizPct: 0.14 },
+    "GOFRETKING": { alici: 5_600, sessizPct: 0.19 },
+    "KAHVELİDER": { alici: 3_300, sessizPct: 0.47 },
+    "ÇIKIRBİS": { alici: 4_700, sessizPct: 0.24 },
+    "MISIRKING": { alici: 4_200, sessizPct: 0.21 },
+    "TAMMAVİ": { alici: 3_600, sessizPct: 0.27 },
+    "TEMİZ-YOL": { alici: 3_100, sessizPct: 0.43 },
+    "JELSTAR": { alici: 2_400, sessizPct: 0.38 },
   };
-
-  return STRATEGIC_BRANDS.map((marka) => {
-    const toplamMusteri = randInt(180, 420);
-    const pct = sessizPctByBrand[marka] ?? 0.3;
-    const sessizMusteri = Math.round(toplamMusteri * pct);
-    return { marka, distId: null, toplamMusteri, sessizMusteri };
-  });
+  const wSum = DIST_WEIGHTS.reduce((a, b) => a + b, 0);
+  const rows: StrategicBrandSilenceRawRow[] = [];
+  for (const marka of STRATEGIC_BRANDS) {
+    const b = brand[marka]!;
+    DIST_WEIGHTS.forEach((w, i) => {
+      const toplamMusteri = Math.max(1, Math.round((b.alici * w) / wSum * rand(0.9, 1.1)));
+      const sessizMusteri = Math.min(
+        toplamMusteri,
+        Math.round(toplamMusteri * b.sessizPct * rand(0.75, 1.25)),
+      );
+      rows.push({ marka, distId: 1000 + i, toplamMusteri, sessizMusteri });
+    });
+  }
+  return rows;
 }
 
 // ---------- Public API -------------------------------------------------------
@@ -281,12 +296,13 @@ function buildStrategicSilenceRows(): StrategicBrandSilenceRawRow[] {
  * çağrıldığında `withCache` cache HIT bulup MSSQL'e hiç gitmez.
  */
 export function seedAktivasyon(): void {
+  const silent = buildSilentRows();
   const bundle: RawAktivasyonMssqlBundle = {
-    active: buildActiveRows(),
-    silent: buildSilentRows(),
+    active: buildActiveRows(silent),
+    silent,
     strategicSilence: buildStrategicSilenceRows(),
     generatedAt: new Date().toISOString(),
   };
 
-  cachedWrite(CACHE_DOMAIN, CACHE_KEY, bundle, 640);
+  cachedWrite(CACHE_DOMAIN, cacheKey(), bundle, 640);
 }

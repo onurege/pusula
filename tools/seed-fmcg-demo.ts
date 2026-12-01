@@ -8,8 +8,9 @@
  *   - Gerçekçi ciro/risk dağılımı (~%18 kritik / %28 risk / %39 watch / %15 sağlıklı)
  *   - 50 fake distribütör
  *   - Bölge bazlı satış sayıları
- *   - Komuta snapshot (KPIs, region, channel mix, monthly trend, matrix,
- *     heatmap, reps, portfolio, brief) — `cache_entries`'e direkt yazılır
+ *   - Komuta/Cockpit snapshot'ları (tüm periyot × TR/EN + tek-filtre
+ *     varyantları, facet'ler, bölge→şehir haritası) — tools/demo-seed/komuta.ts,
+ *     `cache_entries`'e direkt yazılır
  *   - sync_state timestamp (UI "az önce senkronlandı" gösterir)
  *
  * Schema = Pernod canlı sync ile birebir aynı (`map_customers` kolonları).
@@ -24,23 +25,7 @@ import { fileURLToPath } from "node:url";
 import {
   getLocalDb,
   getTenantConfig,
-  cachedWrite,
   computeCustomerRiskScore,
-  type KomutaSnapshot,
-  type KomutaCustomerTypeBrandSnapshot,
-  type KomutaCustomerTypeBrandRow,
-  type KomutaKpiCard,
-  type KomutaRegionRow,
-  type KomutaChannelSlice,
-  type KomutaChannelMonthlyRow,
-  type KomutaMonthlyBar,
-  type KomutaMatrixRow,
-  type KomutaHeatmapRow,
-  type KomutaHeatmapCell,
-  type KomutaRep,
-  type KomutaTopDist,
-  type KomutaPortfolioRow,
-  type ProductTier,
   type RiskTier,
 } from "@enroute/core";
 // V3 ekran snapshot'ları — her modül ilgili fetcher'ın default demo cache
@@ -52,7 +37,11 @@ import { seedStok } from "./demo-seed/stok";
 import { seedSaha } from "./demo-seed/saha";
 import { seedAktivasyon } from "./demo-seed/aktivasyon";
 import { seedIskonto } from "./demo-seed/iskonto";
-import { seedYonetim } from "./demo-seed/yonetim";
+import { seedYonetim, DEMO_TOTAL_NET } from "./demo-seed/yonetim";
+import { seedForesight } from "./demo-seed/foresight";
+// Cockpit (/komuta): tüm periyot × dil (+ tek-filtre) snapshot'ları, facet'ler
+// ve bölge→şehir haritası — bkz. tools/demo-seed/komuta.ts başlığı.
+import { seedKomuta } from "./demo-seed/komuta";
 
 // ---------- Sabitler & yardımcılar ------------------------------------------
 
@@ -77,22 +66,6 @@ const randInt = (min: number, max: number) => Math.floor(rand(min, max + 1));
 function pick<T>(arr: readonly T[]): T {
   return arr[Math.floor(rng() * arr.length)]!;
 }
-/**
- * TR-il adını geojson normalize formuna çevir — UPPER + diacritic strip.
- * "İstanbul" → "ISTANBUL", "Şanlıurfa" → "SANLIURFA". Komuta city breakdown
- * sehirNorm bu format olmalı ki TurkeyMapPolygon il polygon'larıyla eşleşsin.
- */
-function normalizeSehir(s: string): string {
-  return s
-    .replace(/İ/g, "I").replace(/ı/g, "I")
-    .replace(/Ş/g, "S").replace(/ş/g, "S")
-    .replace(/Ğ/g, "G").replace(/ğ/g, "G")
-    .replace(/Ü/g, "U").replace(/ü/g, "U")
-    .replace(/Ö/g, "O").replace(/ö/g, "O")
-    .replace(/Ç/g, "C").replace(/ç/g, "C")
-    .toUpperCase().trim();
-}
-
 function pickWeighted<T>(arr: readonly { item: T; weight: number }[]): T {
   const total = arr.reduce((a, b) => a + b.weight, 0);
   let r = rng() * total;
@@ -238,43 +211,6 @@ const DISTRIBUTOR_NAMES = [
   "BÜYÜK GIDA", "FATİH GIDA", "OSMAN TİCARET", "CESUR GIDA",
   "ANATOLİA FOODS", "TURKDAY DAĞITIM", "PIRAMIT GIDA", "ZAFER TİCARET",
   "AY YILDIZ GIDA", "GÜNEŞ DAĞITIM",
-];
-
-// Karma branding — top-tier SKU'lar uydurma marka, alt-tier'lar generic
-// kategori adı (kullanıcı tercihi: "ortaya karışık").
-type ProductFamily = {
-  brand: string | null;
-  category: string;
-  tier: ProductTier;
-  /** Bu kategorinin sektör payı (matrix/portfolio ağırlığı için) */
-  weight: number;
-};
-
-const PRODUCT_FAMILIES: readonly ProductFamily[] = [
-  // Top brands (uydurma marka isimleri) — tier premium/luxury
-  { brand: "ÇİKOMASTER", category: "Çikolata & Şekerleme", tier: "premium", weight: 18 },
-  { brand: "GOFRETKING", category: "Bisküvi & Gofret", tier: "premium", weight: 14 },
-  { brand: "KAHVELİDER", category: "Kahve & İçecek Toz", tier: "luxury", weight: 8 },
-  { brand: "ÇIKIRBİS", category: "Bisküvi & Gofret", tier: "core", weight: 11 },
-  { brand: "MISIRKING", category: "Atıştırmalık", tier: "premium", weight: 9 },
-  { brand: "TAMMAVİ", category: "Süt Mamulleri (UHT)", tier: "core", weight: 8 },
-  // Mid-tier — kısmen markalı
-  { brand: "TEMİZ-YOL", category: "Temizlik & Bakım", tier: "core", weight: 9 },
-  { brand: "JELSTAR", category: "Jöle & Şekerleme", tier: "value", weight: 5 },
-  // Generic kategori (uydurma marka yok) — value tier
-  { brand: null, category: "Konserve & Bakliyat", tier: "value", weight: 5 },
-  { brand: null, category: "Atıştırmalık (private label)", tier: "value", weight: 7 },
-  { brand: null, category: "Çay & Hot Drink", tier: "core", weight: 6 },
-];
-
-const CHANNEL_TYPES = [
-  { name: "Zincir Market", color: "#6366f1", share: 0.32 },
-  { name: "Bakkal", color: "#16a34a", share: 0.25 },
-  { name: "Mini Market", color: "#0891b2", share: 0.18 },
-  { name: "Horeca", color: "#d97706", share: 0.10 },
-  { name: "Okul Kantini", color: "#9333ea", share: 0.07 },
-  { name: "Hipermarket", color: "#84cc16", share: 0.05 },
-  { name: "Diğer", color: "#78716c", share: 0.03 },
 ];
 
 // ---------- Müşteri üretimi -------------------------------------------------
@@ -489,350 +425,6 @@ function generateCustomers(count: number): Customer[] {
   return customers;
 }
 
-// ---------- Komuta snapshot üretimi ----------------------------------------
-
-function generateKomutaSnapshot(customers: Customer[]): KomutaSnapshot {
-  const totalCiro = customers.reduce((a, c) => a + c.ciro30d, 0);
-  const totalCiroPrev = customers.reduce((a, c) => a + c.ciroPrev30d, 0);
-  const totalFatura = customers.reduce((a, c) => a + c.fatura30d, 0);
-  const aktifMusteri = customers.filter((c) => c.hasSales).length;
-  const ortSepet = totalFatura > 0 ? totalCiro / totalFatura : 0;
-  const yoyPct =
-    totalCiroPrev > 0 ? ((totalCiro - totalCiroPrev) / totalCiroPrev) * 100 : null;
-
-  const kpis: KomutaKpiCard[] = [
-    {
-      id: "ciro30",
-      label: "Son 30g Ciro",
-      value: totalCiro,
-      format: "currency",
-      delta: yoyPct ?? undefined,
-      deltaSub: "vs önceki 30g",
-    },
-    {
-      id: "fatura30",
-      label: "Fatura Sayısı",
-      value: totalFatura,
-      format: "count",
-      delta: rand(-8, 12),
-      deltaSub: "vs önceki 30g",
-    },
-    {
-      id: "aktif",
-      label: "Aktif Müşteri",
-      value: aktifMusteri,
-      format: "count",
-      delta: rand(-3, 5),
-      deltaSub: `toplam ${customers.length}`,
-    },
-    {
-      id: "ortsepet",
-      label: "Ortalama Sepet",
-      value: Math.round(ortSepet),
-      format: "currency",
-      delta: rand(-5, 8),
-      deltaSub: "vs önceki 30g",
-    },
-  ];
-
-  // Region aggregation
-  const REGION_COLORS: Record<string, string> = {
-    Marmara: "#6366f1",
-    Ege: "#16a34a",
-    Akdeniz: "#d97706",
-    "İç Anadolu": "#9333ea",
-    Karadeniz: "#0891b2",
-    "Doğu Anadolu": "#dc2626",
-    "Güneydoğu Anadolu": "#b45309",
-    Kıbrıs: "#84cc16",
-  };
-
-  // Demo: bölge YoY'unu renk buketlerine YAY — gerçek data-birth artefaktında
-  // hepsi negatif çıkıp harita tek renk (kırmızı) oluyordu. Sunum için canlı,
-  // karışık bir tablo daha çarpıcı. deltaColor buketleri:
-  //   +15+ yeşil · +5..15 açık yeşil · ±5 gri · -5..-15 turuncu · -15- kırmızı
-  const REGION_YOY: Record<string, number> = {
-    Marmara: 23.4,
-    Akdeniz: 16.8,
-    Kıbrıs: 12.0,
-    Ege: 9.1,
-    Karadeniz: 6.3,
-    "İç Anadolu": -2.7,
-    "Güneydoğu Anadolu": -11.5,
-    "Doğu Anadolu": -19.2,
-  };
-
-  const byRegion = new Map<string, Customer[]>();
-  for (const c of customers) {
-    const arr = byRegion.get(c.bolge) ?? [];
-    arr.push(c);
-    byRegion.set(c.bolge, arr);
-  }
-
-  const regions: KomutaRegionRow[] = Array.from(byRegion.entries()).map(
-    ([bolge, list]) => {
-      const ciro = list.reduce((a, c) => a + c.ciro30d, 0);
-      const ciroPrev = list.reduce((a, c) => a + c.ciroPrev30d, 0);
-      const delta = ciroPrev > 0 ? ((ciro - ciroPrev) / ciroPrev) * 100 : null;
-      // City breakdown
-      const byCity = new Map<string, Customer[]>();
-      for (const c of list) {
-        const arr = byCity.get(c.sehir) ?? [];
-        arr.push(c);
-        byCity.set(c.sehir, arr);
-      }
-      const cities = Array.from(byCity.entries()).map(([sehir, cl]) => {
-        const cityCiro = cl.reduce((a, c) => a + c.ciro30d, 0);
-        const cityPrev = cl.reduce((a, c) => a + c.ciroPrev30d, 0);
-        return {
-          sehir, // canonical mixed-case ("İstanbul")
-          // Geojson features.name normalize formuna karşılık gelmeli
-          // (UPPER + diacritic-stripped) — TurkeyMapPolygon polygon eşleştirme
-          // bu alanı kullanır.
-          sehirNorm: normalizeSehir(sehir),
-          ciro: cityCiro,
-          ciroPrev: cityPrev,
-          deltaPct:
-            cityPrev > 0 ? ((cityCiro - cityPrev) / cityPrev) * 100 : null,
-        };
-      });
-      // Bölge YoY'unu renk-dağıtımlı hedefe çek; ciroPrev'i tutarlı geri-hesapla.
-      const targetYoy = REGION_YOY[bolge] ?? delta;
-      const ciroPrevAdj =
-        targetYoy != null ? Math.round(ciro / (1 + targetYoy / 100)) : ciroPrev;
-      return {
-        bolge,
-        ciro,
-        ciroPrev: ciroPrevAdj,
-        deltaPct: targetYoy,
-        color: REGION_COLORS[bolge] ?? "#78716c",
-        sehirler: Array.from(byCity.keys()),
-        cities,
-      };
-    },
-  );
-
-  // Channel slice (channel mix donut)
-  const channels: KomutaChannelSlice[] = CHANNEL_TYPES.map((ch) => ({
-    name: ch.name,
-    ciro: Math.round(totalCiro * ch.share),
-    pct: ch.share * 100,
-    color: ch.color,
-  }));
-
-  // Channel monthly — 12 ay stacked
-  const channelMonthly: KomutaChannelMonthlyRow[] = [];
-  const channelByType: KomutaChannelMonthlyRow[] = [];
-  const now = new Date(2026, 3, 17); // demo date 17 Apr 2026
-  for (let m = 11; m >= 0; m--) {
-    const d = new Date(now.getFullYear(), now.getMonth() - m, 1);
-    const yyyymm = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-    const ay = d.toLocaleString("tr-TR", { month: "short" });
-    // Mevsimsellik — Ramazan (mart-nisan) ve bayram peak
-    const isRamazan = d.getMonth() >= 2 && d.getMonth() <= 3;
-    const seasonalBoost = isRamazan ? 1.18 : d.getMonth() >= 6 && d.getMonth() <= 8 ? 0.88 : 1.0;
-    const monthlyBase = totalCiro * seasonalBoost * rand(0.85, 1.15);
-    for (const ch of CHANNEL_TYPES) {
-      channelMonthly.push({
-        yyyymm,
-        ay,
-        kanal: ch.name,
-        ciro: Math.round(monthlyBase * ch.share),
-      });
-      // channelByType (FMCG müşteri tipi segmentasyonu) — aynı yapı
-      channelByType.push({
-        yyyymm,
-        ay,
-        kanal: ch.name,
-        ciro: Math.round(monthlyBase * ch.share * rand(0.95, 1.05)),
-      });
-    }
-  }
-
-  // Monthly trend — 24 ay (current year + prev year)
-  const monthlyTrend: KomutaMonthlyBar[] = [];
-  for (let m = 23; m >= 0; m--) {
-    const d = new Date(now.getFullYear(), now.getMonth() - m, 1);
-    const yyyymm = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-    const ay = d.toLocaleString("tr-TR", { month: "short" });
-    const isRamazan = d.getMonth() >= 2 && d.getMonth() <= 3;
-    const isSummer = d.getMonth() >= 6 && d.getMonth() <= 8;
-    const isCurrent = m === 0;
-    const ratio = isRamazan ? 1.22 : isSummer ? 0.85 : 1.0;
-    const ciro = Math.round(totalCiro * ratio * rand(0.9, 1.1));
-    const ciroPrev = m + 12 >= 24 ? null : Math.round(ciro * rand(0.78, 0.95));
-    monthlyTrend.push({
-      yyyymm,
-      ay,
-      ciro,
-      ciroPrev,
-      isRamazan,
-      isCurrent,
-      isSummer,
-    });
-  }
-
-  // Matrix — ürün grubu × 5 dönem
-  const matrix: KomutaMatrixRow[] = PRODUCT_FAMILIES.map((p) => {
-    const buAy = Math.round((totalCiro * p.weight) / 100);
-    const gecenAy = Math.round(buAy * rand(0.85, 1.1));
-    const ucAyOnce = Math.round(buAy * rand(0.8, 1.15));
-    const gecenYil = Math.round(buAy * rand(0.7, 1.05));
-    const ikiYilOnce = Math.round(buAy * rand(0.6, 0.95));
-    const yoyPct =
-      gecenYil > 0 ? ((buAy - gecenYil) / gecenYil) * 100 : null;
-    let trend: KomutaMatrixRow["trend"] = "flat";
-    if (yoyPct !== null) {
-      if (yoyPct > 20) trend = "rocket";
-      else if (yoyPct > 5) trend = "up";
-      else if (yoyPct < -5) trend = "down";
-    }
-    return {
-      grup: p.brand ? `${p.brand} (${p.category})` : p.category,
-      tier: p.tier,
-      buAy,
-      gecenAy,
-      ucAyOnce,
-      gecenYil,
-      ikiYilOnce,
-      yoyPct,
-      trend,
-    };
-  });
-
-  // Heatmap — region × ürün grubu YoY
-  const heatmap: KomutaHeatmapRow[] = regions.map((r) => {
-    const cells: KomutaHeatmapCell[] = PRODUCT_FAMILIES.map((p) => {
-      const yoy = rand(-25, 30);
-      let bucket: KomutaHeatmapCell["bucket"] = "flat";
-      if (yoy > 20) bucket = "fire";
-      else if (yoy > 10) bucket = "hot";
-      else if (yoy > 3) bucket = "warm";
-      else if (yoy < -15) bucket = "cold";
-      else if (yoy < -5) bucket = "cool";
-      return {
-        bolge: r.bolge,
-        grup: p.brand ? `${p.brand} (${p.category})` : p.category,
-        yoyPct: yoy,
-        bucket,
-      };
-    });
-    const avg = cells.reduce((a, c) => a + (c.yoyPct ?? 0), 0) / cells.length;
-    return {
-      bolge: r.bolge,
-      distSayisi: Math.round(DISTRIBUTOR_NAMES.length * (r.ciro / totalCiro)),
-      cells,
-      rowAvgPct: avg,
-    };
-  });
-
-  // Reps — saha temsilcileri (top 20)
-  const repNames = [
-    "Mehmet Aksan", "Ayşe Demir", "Burak Yıldız", "Selin Kaya", "Murat Çelik",
-    "Zeynep Erdoğan", "Ahmet Aydın", "Elif Şahin", "Caner Polat", "Esra Doğan",
-    "Tolga Arslan", "Pelin Öztürk", "Erkan Yılmaz", "Deniz Tekin", "Fatih Korkmaz",
-    "İrem Güneş", "Berk Yavuz", "Sema Kara", "Ozan Erdem", "Buse Akın",
-  ];
-  const reps: KomutaRep[] = repNames.map((ad, i) => ({
-    ad,
-    distributor: DISTRIBUTOR_NAMES[i % DISTRIBUTOR_NAMES.length]!,
-    ciro: Math.round((totalCiro / 25) * rand(0.5, 1.5)),
-    faturaSayisi: randInt(80, 280),
-    rank: i + 1,
-  })).sort((a, b) => b.ciro - a.ciro).map((r, i) => ({ ...r, rank: i + 1 }));
-
-  // Top distributors
-  const topDists: KomutaTopDist[] = DISTRIBUTOR_NAMES.slice(0, 10).map((ad, i) => {
-    const bolge = Object.keys(REGION_COLORS)[i % 8]!;
-    return {
-      ad,
-      bolge,
-      ciro: Math.round((totalCiro / 12) * rand(0.6, 1.6)),
-      faturaSayisi: randInt(400, 1800),
-      rank: i + 1,
-    };
-  }).sort((a, b) => b.ciro - a.ciro).map((d, i) => ({ ...d, rank: i + 1 }));
-
-  // Portfolio — ürün grubu 3-yıl yörünge
-  const portfolio: KomutaPortfolioRow[] = PRODUCT_FAMILIES.map((p) => {
-    const bu = Math.round((totalCiro * p.weight) / 100);
-    const oneYearAgo = Math.round(bu * rand(0.75, 1.05));
-    const twoYearsAgo = Math.round(bu * rand(0.6, 0.95));
-    return {
-      grup: p.brand ? `${p.brand} (${p.category})` : p.category,
-      tier: p.tier,
-      bu,
-      oneYearAgo,
-      twoYearsAgo,
-      yoyPct: oneYearAgo > 0 ? ((bu - oneYearAgo) / oneYearAgo) * 100 : null,
-      twoYrPct: twoYearsAgo > 0 ? ((bu - twoYearsAgo) / twoYearsAgo) * 100 : null,
-    };
-  });
-
-  // md34 — Müşteri Tipi × Marka kırılımı (son 30g). Demo: markalı ürün aileleri
-  // Top-N sütun, jenerik (marka=null) kategoriler "Diğer" sütununda toplanır;
-  // satırlar müşteri tipleri (CHANNEL_TYPES), son satır dip toplam.
-  const ctbBrands = PRODUCT_FAMILIES.filter((p) => p.brand)
-    .slice(0, 8)
-    .map((p) => p.brand as string);
-  const ctbMarkalar = [...ctbBrands, "Diğer"];
-  const ctbRows: KomutaCustomerTypeBrandRow[] = CHANNEL_TYPES.map((ch) => {
-    const tipCiro = totalCiro * ch.share;
-    const cells = ctbMarkalar.map((marka) => {
-      const w = marka === "Diğer" ? 12 : (PRODUCT_FAMILIES.find((p) => p.brand === marka)?.weight ?? 6);
-      const ciro = Math.round(((tipCiro * w) / 100) * rand(0.8, 1.2));
-      return { marka, ciro, miktar: Math.max(1, Math.round(ciro / rand(60, 140))) };
-    });
-    return { musteriTipi: ch.name, cells };
-  });
-  const ctbTotalCells = ctbMarkalar.map((marka, i) => ({
-    marka,
-    ciro: ctbRows.reduce((s, r) => s + r.cells[i]!.ciro, 0),
-    miktar: ctbRows.reduce((s, r) => s + r.cells[i]!.miktar, 0),
-  }));
-  ctbRows.push({ musteriTipi: "Toplam", cells: ctbTotalCells, isTotal: true });
-  const customerTypeBrand: KomutaCustomerTypeBrandSnapshot = {
-    markalar: ctbMarkalar,
-    rows: ctbRows,
-  };
-
-  const snapshot: KomutaSnapshot = {
-    generatedAt: new Date().toISOString(),
-    reelTL: false,
-    demoDate: "2026-04-17",
-    unit: "tl",
-    kpis,
-    regions,
-    channels,
-    channelMonthly,
-    channelByType,
-    monthlyTrend,
-    upcomingEvent: {
-      name: "Ramazan Bayramı",
-      date: "2026-05-19",
-      daysAhead: 32,
-      kind: "bayram",
-      yoyImpact: 18,
-    },
-    matrix,
-    heatmap,
-    reps,
-    topDists,
-    portfolio,
-    customerTypeBrand,
-    brief:
-      "Son 30 günde toplam ciro " +
-      `geçen yılın aynı periyoduna göre ${(yoyPct ?? 0).toFixed(1)}% değişim ` +
-      "gösterdi. Çikolata & Şekerleme kategorisi liderliğini koruyor; " +
-      "Marmara bölgesi hem hacim hem büyüme öncülüğü yapıyor. " +
-      "Doğu Anadolu'da Çay & Hot Drink performansı dikkat çekici şekilde " +
-      "yüksek (mevsimsel etki). Kahve & İçecek Toz kategorisinde " +
-      "Güneydoğu'da yavaşlama izleniyor — saha aksiyonu önerilir.",
-  };
-
-  return snapshot;
-}
-
 // ---------- Main ------------------------------------------------------------
 
 function main() {
@@ -859,12 +451,21 @@ function main() {
     DELETE FROM map_cities;
     DELETE FROM map_distributors;
     DELETE FROM sync_state;
-    DELETE FROM cache_entries;
+    DELETE FROM cache_entries WHERE domain <> 'peer-aggregate';
   `);
 
   // 1. Müşteri üret + risk skoru hesapla
   console.log("[seed-fmcg-demo] 2000 müşteri oluşturuluyor...");
   const customers = generateCustomers(2000);
+  // Harita "Son 30g ciro" toplamı = portföyün 30g net cirosu (Cockpit/Yönetim ile
+  // aynı). Tüm ciro alanları aynı oranla ölçeklenir → risk skoru oranları değişmez.
+  const ciroScale = DEMO_TOTAL_NET / customers.reduce((a, c) => a + c.ciro30d, 0);
+  for (const c of customers) {
+    c.ciro30d *= ciroScale;
+    c.ciroPrev30d *= ciroScale;
+    c.ciroT90 *= ciroScale;
+    c.ciroYoy30d *= ciroScale;
+  }
 
   // 2. Risk skorunu gerçek algorithm ile hesapla — UI tier'larıyla birebir
   const insertCustomer = db.prepare(`
@@ -971,56 +572,14 @@ function main() {
      VALUES (?, ?, ?, ?, ?, ?)`,
   ).run("map", new Date().toISOString(), 1200, customers.length, cityCount, DISTRIBUTOR_NAMES.length);
 
-  // 5. Komuta snapshot — cache_entries'e pre-baked yaz (MSSQL bypass)
-  console.log("[seed-fmcg-demo] Komuta snapshot oluşturuluyor...");
-  const snap = generateKomutaSnapshot(customers);
-
-  // Cache key formatı `getKomutaSnapshot` (komuta.ts) ile BİREBİR olmalı:
-  //   CACHE_VERSION-{reel|nominal}-{unit}-{scopeKey}
-  // Merkez/açık-erişim (distKods=null) → scopeKey="all", varsayılan görünüm
-  // nominal + unit "tl". CACHE_VERSION komuta.ts'te bump edilirse (şu an v10)
-  // BURASI da güncellenmeli, yoksa demo cache-miss'e düşer (MSSQL yok →
-  // yeniden hesaplanamaz → boş kokpit).
-  // Anahtar: [CACHE_VERSION, reel|nominal, unit, scopeKey]. scopeKey (komuta.ts)
-  // = (distKods==null?"all":…) + "-" + cityCacheTag(cities). Default demo:
-  // dist yok → "all", cityCacheTag(null) → "all" ⇒ scopeKey "all-all".
-  cachedWrite("komuta", "v10-nominal-tl-all-all", snap, 850);
-
-  // Kokpit FACET'leri (filtre dropdown'ları) — `getKomutaFacets` (key "facets-v4")
-  // ve bağımlısı `getRegionCityMap` (key "region-city-map-v1"), aynı "komuta"
-  // domain'inde AYRI cache girdileri. Pre-bake edilmezse demo'da (MSSQL yok)
-  // cache-miss → bağlantı timeout'u → kokpit açılmıyor. Şekiller: KomutaFacets
-  // = {bolgeler,kanallar,urunGruplari:{kod,ad}[]}; region-city-map = [bölge,şehir[]][].
-  const komutaFacets = {
-    bolgeler: [
-      "MARMARA", "EGE", "AKDENIZ", "İÇ ANADOLU", "KARADENIZ", "GÜNEYDOĞU ANADOLU", "DOĞU ANADOLU",
-    ].map((r) => ({ kod: r, ad: r })),
-    kanallar: [
-      { kod: "PREM", ad: "Premium" },
-      { kod: "PRES", ad: "Prestige" },
-      { kod: "STD", ad: "Standart" },
-      { kod: "EKO", ad: "Ekonomik" },
-    ],
-    urunGruplari: [
-      { kod: "CIK", ad: "Çikolata & Şekerleme" },
-      { kod: "BIS", ad: "Bisküvi & Gofret" },
-      { kod: "KAH", ad: "Kahve & İçecek Toz" },
-      { kod: "ATI", ad: "Atıştırmalık" },
-      { kod: "SUT", ad: "Süt Mamulleri" },
-      { kod: "TEM", ad: "Temizlik & Bakım" },
-    ],
-  };
-  cachedWrite("komuta", "facets-v4", komutaFacets, 200);
-  const komutaRegionCityMap: [string, string[]][] = [
-    ["MARMARA", ["İSTANBUL", "BURSA", "KOCAELİ", "TEKİRDAĞ", "BALIKESİR"]],
-    ["EGE", ["İZMİR", "MANİSA", "AYDIN", "DENİZLİ", "MUĞLA"]],
-    ["AKDENIZ", ["ANTALYA", "ADANA", "MERSİN", "HATAY"]],
-    ["İÇ ANADOLU", ["ANKARA", "KONYA", "KAYSERİ", "ESKİŞEHİR"]],
-    ["KARADENIZ", ["SAMSUN", "TRABZON", "ORDU"]],
-    ["GÜNEYDOĞU ANADOLU", ["GAZİANTEP", "ŞANLIURFA", "DİYARBAKIR"]],
-    ["DOĞU ANADOLU", ["ERZURUM", "VAN", "MALATYA"]],
-  ];
-  cachedWrite("komuta", "region-city-map-v1", komutaRegionCityMap, 100);
+  // 5. Cockpit (komuta) — pre-baked snapshot'lar + facet'ler (MSSQL bypass).
+  //    Anahtarlar `getKomutaSnapshot` ile birebir: v15-tl-all-all[-filtre]-{tr|en}-pd{N}
+  //    (N = 30/90/180/365/ytd), + "facets-v5" + "region-city-map-v1".
+  console.log("[seed-fmcg-demo] Komuta (Cockpit) snapshot'ları oluşturuluyor...");
+  const komuta = seedKomuta(customers, DISTRIBUTOR_NAMES);
+  console.log(
+    `[seed-fmcg-demo] Komuta: ${komuta.keys.length} cache girdisi (~${Math.round(komuta.bytes / 1024)} KB).`,
+  );
 
   // Diğer 8 v3 ekranı için pre-baked snapshot cache'leri (satış, marka,
   // segment, stok, saha, aktivasyon, iskonto, yönetim). Her biri kendi
@@ -1034,6 +593,8 @@ function main() {
   seedAktivasyon();
   seedIskonto();
   seedYonetim();
+  // Cockpit Öngörü bandı — seedStok()'un yazdığı stok cache'ini okur, SONRA çalışmalı.
+  seedForesight(customers, undefined, komuta.defaultVolume30d);
   console.log("[seed-fmcg-demo] V3 ekran cache'leri yazıldı (8 ekran).");
 
   // Risk dağılımı özet log
@@ -1054,7 +615,7 @@ function main() {
   console.log(`  Müşteri:    ${customers.length}`);
   console.log(`  Şehir:      ${cityCount}`);
   console.log(`  Distribütör: ${DISTRIBUTOR_NAMES.length}`);
-  console.log(`  Toplam ciro (son 30g): ₺${(snap.kpis[0]?.value ?? 0).toLocaleString("tr-TR")}`);
+  console.log(`  Toplam ciro (son 30g): ₺${Math.round(komuta.defaultTotal30d).toLocaleString("tr-TR")}`);
   console.log(`  Risk dağılımı:`);
   for (const row of tierSummary) {
     console.log(`    ${row.tier.padEnd(10)} ${row.n}`);

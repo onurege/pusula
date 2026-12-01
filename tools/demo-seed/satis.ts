@@ -10,14 +10,15 @@
  * KESIN cache anahtarı — `packages/core/src/wietnauer-satis.ts` okunarak
  * doğrulandı:
  *   - CACHE_DOMAIN = "wietnauer-satis"
- *   - CACHE_VERSION = "v6"
+ *   - CACHE_VERSION = "v7"  (v6: distLeaderboard `hacim`; v7: repLeaderboard
+ *     `hacim` + dropSize `hacim`/`dropSizeHacim` — TL↔hacim toggle)
  *   - cacheKey = `${CACHE_VERSION}-30g-${cityCacheTag(cities)}${dateTag}`
  *   - Demo isteği `allowedCities` GEÇMEZ (merkez, açık erişim) → cities=null
  *     → `cityCacheTag(null)` = "all" (bkz. `packages/core/src/auth.ts`
  *     `cityCacheTag`: `if (!cities) return "all";`).
  *   - Demo isteği `dateFrom`/`dateTo` GEÇMEZ → `dateTag` = "" (boş — kod:
  *     `dateFrom || dateTo ? ... : ""`).
- *   → Nihai anahtar: **"v6-30g-all"**
+ *   → Nihai anahtar: **"v7-30g-all"**
  *
  * Kullanım:
  *   TENANT=fmcg-demo npx tsx tools/demo-seed/satis.ts
@@ -90,33 +91,50 @@ function pick<T>(arr: readonly T[]): T {
 
 // ---------- FMCG sentetik referans verisi -----------------------------------
 
+/** Demo "bugün" — fmcg-demo DEMO_DATE anchor'ı (bkz. now.ts `sqlNow`). Aylık
+ * trend pencereleri bu tarihe göre kurulur (gerçek saat DEĞİL). */
+const DEMO_DATE = "2026-07-31";
+
+// tools/seed-fmcg-demo.ts / tools/demo-seed/yonetim.ts ile AYNI 8 bölge ve
+// AYNI 30 distribütör (id = 1000 + index) — Yönetim Kurulu, Komuta haritası
+// ve Satış Performansı ekranları aynı dist kimliklerini/isimlerini göstersin.
 const REGIONS = [
-  "MARMARA",
-  "EGE",
-  "AKDENIZ",
-  "İÇ ANADOLU",
-  "KARADENİZ",
-  "GÜNEYDOĞU ANADOLU",
+  "Marmara", "Ege", "Akdeniz", "İç Anadolu",
+  "Karadeniz", "Doğu Anadolu", "Güneydoğu Anadolu", "Kıbrıs",
 ] as const;
 
-type DistDef = { id: number; ad: string; region: string };
+const DISTRIBUTOR_NAMES = [
+  "AKSAN GIDA DAĞITIM", "TAÇ DAĞITIM", "MAVİ DAĞITIM", "EGE GIDA",
+  "ANADOLU TİCARET", "PINAR DAĞITIM", "GÜNDOĞAN GIDA", "BEREKET GIDA",
+  "ALTIN DAĞITIM", "MARMARA TİCARET", "YILDIZ GIDA", "DOĞU GIDA",
+  "BATI DAĞITIM", "GÜNEŞ GIDA", "ÇINAR DAĞITIM", "GÜVEN TİCARET",
+  "USTA GIDA", "DENIZ GIDA", "ASLAN TİCARET", "EMRE DAĞITIM",
+  "BÜYÜK GIDA", "FATİH GIDA", "OSMAN TİCARET", "CESUR GIDA",
+  "ANATOLİA FOODS", "TURKDAY DAĞITIM", "PIRAMIT GIDA", "ZAFER TİCARET",
+  "AY YILDIZ GIDA", "GÜNEŞ DAĞITIM",
+] as const;
 
-const DISTRIBUTORS: DistDef[] = [
-  { id: 101, ad: "Marmara Gıda Dağıtım A.Ş.", region: "MARMARA" },
-  { id: 102, ad: "Trakya Perakende Toptan", region: "MARMARA" },
-  { id: 103, ad: "İstanbul Anadolu Yakası Dağıtım", region: "MARMARA" },
-  { id: 104, ad: "Ege Toptan Gıda Ltd.", region: "EGE" },
-  { id: 105, ad: "Ege Sahil Dağıtım", region: "EGE" },
-  { id: 106, ad: "Akdeniz FMCG Lojistik", region: "AKDENIZ" },
-  { id: 107, ad: "Çukurova Gıda Dağıtım", region: "AKDENIZ" },
-  { id: 108, ad: "İç Anadolu Toptan Ticaret", region: "İÇ ANADOLU" },
-  { id: 109, ad: "Orta Anadolu Dağıtım A.Ş.", region: "İÇ ANADOLU" },
-  { id: 110, ad: "Karadeniz Sahil Toptan", region: "KARADENİZ" },
-  { id: 111, ad: "Batı Karadeniz Dağıtım", region: "KARADENİZ" },
-  { id: 112, ad: "Güneydoğu Ticaret ve Dağıtım", region: "GÜNEYDOĞU ANADOLU" },
-  { id: 113, ad: "Doğu Anadolu Lojistik Dağıtım", region: "GÜNEYDOĞU ANADOLU" },
-  { id: 114, ad: "Marmara İkinci Bölge Toptan", region: "MARMARA" },
-];
+type DistDef = { id: number; ad: string; region: string; weight: number; koliFiyat: number };
+
+/** Portföy 30g net ciro hedefi — Yönetim Kurulu (yonetim.ts TOTAL_NET ~37M) ile
+ * aynı mertebe. */
+const TOTAL_CIRO_30G = 37_000_000 + randFloat(-900_000, 900_000);
+
+const DISTRIBUTORS: DistDef[] = (() => {
+  // Üstel azalan (Pareto benzeri) ağırlık — yonetim.ts ile aynı desen.
+  const raw = DISTRIBUTOR_NAMES.map((_, i) => Math.pow(0.958, i) * randFloat(0.82, 1.18));
+  const sum = raw.reduce((a, b) => a + b, 0);
+  return DISTRIBUTOR_NAMES.map((ad, i) => ({
+    id: 1000 + i,
+    ad,
+    region: REGIONS[i % REGIONS.length]!,
+    weight: raw[i]! / sum,
+    // Hacim = koli adedi (tenant birimi "ad"). Dist başına ortalama net koli
+    // fiyatı (₺) ürün karmasına göre değişir — pahalı (kahve/temizlik)
+    // ağırlıklı dist'te hacim/ciro oranı düşük, atıştırmalık ağırlıklıda yüksek.
+    koliFiyat: randFloat(420, 520),
+  }));
+})();
 
 const REP_FIRST_NAMES = [
   "Ahmet",
@@ -161,14 +179,13 @@ const REP_LAST_NAMES = [
 // ---------- Distribütör Leaderboard ----------------------------------------
 
 const distLeaderboard: Omit<SatisDistRow, "rank" | "satisHizi">[] = DISTRIBUTORS.map((d) => {
-  // 30g ciro — bölgeye göre kabaca büyüklük farkı (MARMARA en büyük).
-  const sizeFactor = d.region === "MARMARA" ? 1.4 : d.region === "İÇ ANADOLU" ? 1.1 : 1.0;
-  const ciro = Math.round(randFloat(900_000, 3_800_000) * sizeFactor);
-  const musteriSayi = randInt(60, 320);
-  const faturaSayi = Math.round(musteriSayi * randFloat(1.6, 3.4));
+  const ciro = Math.round(TOTAL_CIRO_30G * d.weight);
+  // 30g fatura kesilen distinct müşteri — ciro ağırlığıyla orantılı (~8.5K toplam).
+  const musteriSayi = Math.max(40, Math.round(8_500 * d.weight * randFloat(0.85, 1.15)));
+  const faturaSayi = Math.round(musteriSayi * randFloat(1.9, 2.7));
   const ortSepet = faturaSayi > 0 ? ciro / faturaSayi : 0;
-  // Hacim: yaklaşık 70cl-eşdeğer litre — ortalama birim fiyatı ~40-55 TL varsayımıyla.
-  const hacim = Math.round(ciro / randFloat(38, 55));
+  // v6 hacim: koli adedi = ciro / dist ortalama koli fiyatı.
+  const hacim = Math.max(1, Math.round(ciro / d.koliFiyat));
   const deltaPct = randFloat(-14, 22);
   const prevCiro = Math.round(ciro / (1 + deltaPct / 100));
   return {
@@ -186,17 +203,24 @@ const distLeaderboard: Omit<SatisDistRow, "rank" | "satisHizi">[] = DISTRIBUTORS
 }).sort((a, b) => b.ciro - a.ciro);
 
 // ---------- Satış Temsilcisi Leaderboard -----------------------------------
+// Dist başına 2-5 temsilci; temsilci cirolarının toplamı dist cirosunun
+// %92-98'i (kalan: temsilcisiz/merkez faturaları). Hacim = ciro / dist koli
+// fiyatı (± temsilci ürün-karması gürültüsü) — v7 `repLeaderboard[].hacim`.
 
 const repLeaderboard: SatisRepRawRow[] = [];
 let repIdSeq = 5001;
 for (const d of DISTRIBUTORS) {
-  const repCount = randInt(2, 4);
-  const distTotal = distLeaderboard.find((x) => x.id === d.id)?.ciro ?? 1_500_000;
+  const distRow = distLeaderboard.find((x) => x.id === d.id)!;
+  const repCount = d.weight > 0.05 ? randInt(4, 5) : d.weight > 0.025 ? randInt(3, 4) : randInt(2, 3);
+  const shares = Array.from({ length: repCount }, () => randFloat(0.6, 1.4));
+  const shareSum = shares.reduce((a, b) => a + b, 0);
+  const coverage = randFloat(0.92, 0.98);
   for (let i = 0; i < repCount; i += 1) {
-    const share = randFloat(0.15, 0.4);
-    const ciro = Math.round((distTotal * share) / repCount);
-    const musteriSayi = randInt(15, 90);
-    const faturaSayi = Math.round(musteriSayi * randFloat(1.4, 3.0));
+    const share = (shares[i]! / shareSum) * coverage;
+    const ciro = Math.round(distRow.ciro * share);
+    const hacim = Math.max(1, Math.round(ciro / (d.koliFiyat * randFloat(0.94, 1.06))));
+    const musteriSayi = Math.max(8, Math.round(distRow.musteriSayi * share * randFloat(0.9, 1.1)));
+    const faturaSayi = Math.round(musteriSayi * randFloat(1.8, 2.8));
     const ortSepet = faturaSayi > 0 ? ciro / faturaSayi : 0;
     const deltaPct = randFloat(-18, 26);
     const prevCiro = Math.round(ciro / (1 + deltaPct / 100));
@@ -207,6 +231,7 @@ for (const d of DISTRIBUTORS) {
       distAd: d.ad,
       region: d.region,
       ciro,
+      hacim,
       musteriSayi,
       faturaSayi,
       ortSepet,
@@ -219,6 +244,7 @@ for (const d of DISTRIBUTORS) {
 repLeaderboard.sort((a, b) => b.ciro - a.ciro);
 
 // ---------- Drop Size (ciro / distinct müşteri) -----------------------------
+// v7: `hacim` (ciro'nun twin'i) + `dropSizeHacim` (= hacim / musteriSayi).
 
 const dropSize: Omit<DropSizeRow, "rank">[] = distLeaderboard
   .map((d) => ({
@@ -226,15 +252,17 @@ const dropSize: Omit<DropSizeRow, "rank">[] = distLeaderboard
     ad: d.ad,
     region: d.region,
     ciro: d.ciro,
+    hacim: d.hacim,
     musteriSayi: d.musteriSayi,
     dropSize: Math.round((d.ciro / Math.max(d.musteriSayi, 1)) * 100) / 100,
+    dropSizeHacim: Math.round((d.hacim / Math.max(d.musteriSayi, 1)) * 100) / 100,
   }))
   .sort((a, b) => b.dropSize - a.dropSize);
 
 // ---------- Yeni Müşteri Kazanımı (son 90g) --------------------------------
 
 const newCustomers: NewCustomerRow[] = DISTRIBUTORS.map((d) => {
-  const yeniMusteriSayi = randInt(8, 45);
+  const yeniMusteriSayi = Math.max(3, Math.round(randInt(250, 420) * d.weight * randFloat(0.7, 1.3)));
   const yeniMusteriCiro = Math.round(yeniMusteriSayi * randFloat(3_500, 12_000));
   return {
     distId: d.id,
@@ -246,23 +274,30 @@ const newCustomers: NewCustomerRow[] = DISTRIBUTORS.map((d) => {
 }).sort((a, b) => b.yeniMusteriSayi - a.yeniMusteriSayi);
 
 // ---------- Ortalama Sipariş Büyüklüğü Trendi (son 12 ay × dist) -----------
+// Core penceresi: `>= DATEADD(month,-12, ay başı(sqlNow()))` .. `sqlNow()+1g`
+// → DEMO_DATE=2026-07-31 için 2025-07 .. 2026-07 (13 takvim ayı; son ay tam).
+
+const ANCHOR = new Date(`${DEMO_DATE}T00:00:00Z`);
 
 function monthStartIso(monthsAgo: number): string {
-  const now = new Date();
-  const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - monthsAgo, 1));
+  const d = new Date(Date.UTC(ANCHOR.getUTCFullYear(), ANCHOR.getUTCMonth() - monthsAgo, 1));
   return d.toISOString();
 }
 
 const avgOrderTrendRaw: AvgOrderTrendRawRow[] = [];
 for (const d of DISTRIBUTORS) {
-  const distRow = distLeaderboard.find((x) => x.id === d.id);
-  const baseMonthlyCiro = (distRow?.ciro ?? 1_500_000) * randFloat(0.9, 1.1);
-  for (let m = 11; m >= 0; m -= 1) {
-    // Hafif mevsimsellik + rastgele dalgalanma — büyüme trendi son aylara doğru.
-    const growth = 1 + (11 - m) * 0.01;
-    const noise = randFloat(0.82, 1.18);
-    const net = Math.round(baseMonthlyCiro * growth * noise);
-    const faturaSayi = Math.round((distRow?.faturaSayi ?? 200) * randFloat(0.85, 1.15));
+  const distRow = distLeaderboard.find((x) => x.id === d.id)!;
+  // 30g ciro ≈ aylık ciro; büyüme trendi son aya doğru (son ay ≈ distRow.ciro).
+  for (let m = 12; m >= 0; m -= 1) {
+    const growth = 1 - m * 0.008;
+    const monthIdx = new Date(monthStartIso(m)).getUTCMonth();
+    // Hafif mevsimsellik: Ramazan/bayram (Mart) dönemi yüksek, Ocak düşük.
+    const seasonal = monthIdx === 2 ? 1.12 : monthIdx === 0 ? 0.9 : 1.0;
+    const noise = m === 0 ? 1 : randFloat(0.9, 1.1);
+    const net = Math.round(distRow.ciro * growth * seasonal * noise);
+    const faturaSayi = m === 0
+      ? distRow.faturaSayi
+      : Math.round(distRow.faturaSayi * growth * seasonal * randFloat(0.92, 1.08));
     avgOrderTrendRaw.push({
       distId: d.id,
       ayBaslangic: monthStartIso(m),
@@ -279,9 +314,9 @@ for (const d of DISTRIBUTORS) {
  * dateFrom/dateTo=null) okuyacağı KESIN anahtar altında `RawSatisBundle`
  * şeklinde bir snapshot yazar.
  *
- * Cache anahtarı: "v6-30g-all"
+ * Cache anahtarı: "v7-30g-all"
  *   = `${CACHE_VERSION}-30g-${cityCacheTag(null)}${dateTag}`
- *   = "v6" + "-30g-" + "all" + ""  (bkz. dosya üstü yorum + kaynak doğrulaması)
+ *   = "v7" + "-30g-" + "all" + ""  (bkz. dosya üstü yorum + kaynak doğrulaması)
  */
 export function seedSatis(): void {
   const bundle: RawSatisBundle = {
@@ -292,12 +327,12 @@ export function seedSatis(): void {
     avgOrderTrendRaw,
     generatedAt: new Date().toISOString(),
   };
-  cachedWrite("wietnauer-satis", "v6-30g-all", bundle, 900);
+  cachedWrite("wietnauer-satis", "v7-30g-all", bundle, 900);
 }
 
 // Doğrudan `npx tsx tools/demo-seed/satis.ts` ile çalıştırılırsa seed'i uygula.
 if (import.meta.url === `file://${process.argv[1]}`) {
   seedSatis();
   // eslint-disable-next-line no-console
-  console.log("[seed-satis] wietnauer-satis / v6-30g-all yazıldı.");
+  console.log("[seed-satis] wietnauer-satis / v7-30g-all yazıldı.");
 }
