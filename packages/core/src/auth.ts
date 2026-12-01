@@ -209,7 +209,8 @@ export async function authenticateUser(
       return {
         userId: 0,
         username: demoUser,
-        displayName: "Demo Kullanıcı",
+        // Navbar'da görünen ad — DEMO_LOGIN_DISPLAY_NAME ile kişiselleştirilebilir.
+        displayName: process.env.DEMO_LOGIN_DISPLAY_NAME?.trim() || "Demo Kullanıcı",
         role: "merkez",
         allowedDistKods: [],
       };
