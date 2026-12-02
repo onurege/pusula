@@ -2210,10 +2210,11 @@ app.get("/api/wietnauer/satis", makeV3Handler("satis", getWietnauerSatisSnapshot
 // gönderse bile scope JWT'den zorlanır (sunucu-otoriter).
 app.get("/api/wietnauer/stok", async (c) => {
   let scope: TenantScope;
+  let requestedDistId: number | null = null;
   try {
     const distIdRaw = c.req.query("distId");
     const distIdParsed = distIdRaw != null && distIdRaw !== "" ? Number(distIdRaw) : null;
-    const requestedDistId = distIdParsed != null && Number.isFinite(distIdParsed) ? distIdParsed : null;
+    requestedDistId = distIdParsed != null && Number.isFinite(distIdParsed) ? distIdParsed : null;
     scope = await scopeFromRequest(c, requestedDistId);
   } catch (err) {
     if ((err as Error).message === "UNAUTHENTICATED") return c.json({ error: "Oturum gerekli" }, 401);
@@ -2229,7 +2230,8 @@ app.get("/api/wietnauer/stok", async (c) => {
       // merkez tam görünürlük → allowedDistKods null; dist → izinli liste.
       allowedDistKods: scope.distKods,
       // merkez drill-down / dist tek-dist seçimi → scope'tan tek dist.
-      distId: scopeSingleDistId(scope),
+      // Demo: tek merkez kullanıcı; Stok dist filtresi seçili distribütöre daraltır.
+      distId: DEMO_DATA && requestedDistId != null && requestedDistId > 0 ? requestedDistId : scopeSingleDistId(scope),
       allowedCities: scope.cities,
       dateFrom,
       dateTo,

@@ -242,7 +242,7 @@ const BRANDS: BrandSeed[] = [
   {
     kod: "ATISTIRMALIK",
     ad: "ATIŞTIRMALIK PL",
-    kategori: "Atıştırmalık (private label)",
+    kategori: "Atıştırmalık",
     ciro30: 2_590_000,
     musteriSayi: 3_296,
     faturaSayisi: 4_186,
@@ -256,7 +256,7 @@ const BRANDS: BrandSeed[] = [
   {
     kod: "CAYEXPRESS",
     ad: "ÇAY EXPRESS",
-    kategori: "Çay & Hot Drink",
+    kategori: "Çay & Sıcak İçecek",
     ciro30: 2_220_000,
     musteriSayi: 2_412,
     faturaSayisi: 3_063,

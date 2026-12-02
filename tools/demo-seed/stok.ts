@@ -116,7 +116,7 @@ function daysBetweenIso(fromIso: string, toIso: string): number {
 // anchor'ında `seasonalityFor` → 1.4 "Yaz + kıyı bölge" alır (aşağıda).
 const REGIONS = [
   "Marmara", "Ege", "Akdeniz", "İç Anadolu",
-  "Karadeniz", "Doğu Anadolu", "Güneydoğu Anadolu", "Kıbrıs",
+  "Karadeniz", "Doğu Anadolu", "Güneydoğu Anadolu", "Marmara", // Kıbrıs yerine Marmara — Cockpit modeliyle aynı (Kıbrıs satışı yok)
 ] as const;
 
 const DISTRIBUTOR_NAMES = [
@@ -166,20 +166,20 @@ type ProductDef = {
 // seed-fmcg-demo.ts PRODUCT_FAMILIES ile aynı marka evreni, stok ekranına
 // özgü paket-boyutu varyantlarıyla.
 const PRODUCTS: ProductDef[] = [
-  { skuId: 610001, skuCode: "CIKO-80G", skuName: "ÇİKOMASTER 80g", brand: "ÇİKOMASTER", category: "Çikolata & Şekerleme", dailyScale: 60 },
-  { skuId: 610002, skuCode: "CIKO-32G-MINI", skuName: "ÇİKOMASTER 32g Mini", brand: "ÇİKOMASTER", category: "Çikolata & Şekerleme", dailyScale: 140 },
-  { skuId: 610003, skuCode: "GOF-5LI", skuName: "GOFRETKING 5'li Paket", brand: "GOFRETKING", category: "Bisküvi & Gofret", dailyScale: 90 },
-  { skuId: 610004, skuCode: "GOF-40G-TEK", skuName: "GOFRETKING Tekli 40g", brand: "GOFRETKING", category: "Bisküvi & Gofret", dailyScale: 180 },
-  { skuId: 610005, skuCode: "KAHL-200G", skuName: "KAHVELİDER 200g", brand: "KAHVELİDER", category: "Kahve & İçecek Toz", dailyScale: 35 },
-  { skuId: 610006, skuCode: "KAHL-100G-STK", skuName: "KAHVELİDER 100g Stick", brand: "KAHVELİDER", category: "Kahve & İçecek Toz", dailyScale: 70 },
-  { skuId: 610007, skuCode: "CIKB-150G", skuName: "ÇIKIRBİS 150g", brand: "ÇIKIRBİS", category: "Bisküvi & Gofret", dailyScale: 120 },
-  { skuId: 610008, skuCode: "MISK-90G", skuName: "MISIRKING 90g", brand: "MISIRKING", category: "Atıştırmalık", dailyScale: 100 },
-  { skuId: 610009, skuCode: "TAMM-1L", skuName: "TAMMAVİ 1L", brand: "TAMMAVİ", category: "Süt Mamulleri (UHT)", dailyScale: 150 },
-  { skuId: 610010, skuCode: "TMYL-750ML", skuName: "TEMİZ-YOL 750ml", brand: "TEMİZ-YOL", category: "Temizlik & Bakım", dailyScale: 55 },
-  { skuId: 610011, skuCode: "JELS-80G", skuName: "JELSTAR 80g", brand: "JELSTAR", category: "Jöle & Şekerleme", dailyScale: 200 },
-  { skuId: 610012, skuCode: "KONS-FAS-400G", skuName: "Konserve Fasulye 400g", brand: null, category: "Konserve & Bakliyat", dailyScale: 90 },
-  { skuId: 610013, skuCode: "ATIS-MIX-100G", skuName: "Atıştırmalık Mix 100g", brand: null, category: "Atıştırmalık (private label)", dailyScale: 130 },
-  { skuId: 610014, skuCode: "CAY-SIYAH-500G", skuName: "Siyah Çay 500g", brand: null, category: "Çay & Hot Drink", dailyScale: 45 },
+  { skuId: 610001, skuCode: "CIKO-80G", skuName: "ÇİKOMASTER Sütlü Tablet 80g", brand: "ÇİKOMASTER", category: "Çikolata & Şekerleme", dailyScale: 60 },
+  { skuId: 610002, skuCode: "CIKO-24-MINI", skuName: "ÇİKOMASTER Mini Ekonomik 24'lü", brand: "ÇİKOMASTER", category: "Çikolata & Şekerleme", dailyScale: 140 },
+  { skuId: 610003, skuCode: "GOF-8LI", skuName: "GOFRETKING Aile Boy 8'li Kutu", brand: "GOFRETKING", category: "Bisküvi & Gofret", dailyScale: 90 },
+  { skuId: 610004, skuCode: "GOF-36G", skuName: "GOFRETKING Fındıklı Gofret 36g", brand: "GOFRETKING", category: "Bisküvi & Gofret", dailyScale: 180 },
+  { skuId: 610005, skuCode: "KAHL-250G", skuName: "KAHVELİDER Filtre Kahve 250g", brand: "KAHVELİDER", category: "Kahve", dailyScale: 35 },
+  { skuId: 610006, skuCode: "KAHL-3U1-24", skuName: "KAHVELİDER 3'ü 1 Arada 24'lü", brand: "KAHVELİDER", category: "Kahve", dailyScale: 70 },
+  { skuId: 610007, skuCode: "CIKB-150G", skuName: "ÇIKIRBİS Kakaolu Bisküvi 150g", brand: "ÇIKIRBİS", category: "Bisküvi & Gofret", dailyScale: 120 },
+  { skuId: 610008, skuCode: "MISK-90G", skuName: "MISIRKING Tuzlu Cips 90g", brand: "MISIRKING", category: "Atıştırmalık", dailyScale: 100 },
+  { skuId: 610009, skuCode: "TAMM-200G", skuName: "TAMMAVİ Kahve Kreması 200g", brand: "TAMMAVİ", category: "Kahve", dailyScale: 150 },
+  { skuId: 610010, skuCode: "TMYL-100G", skuName: "TEMİZ-YOL Fırınlanmış Cips 100g", brand: "TEMİZ-YOL", category: "Atıştırmalık", dailyScale: 55 },
+  { skuId: 610011, skuCode: "JELS-80G", skuName: "JELSTAR Meyveli Jöle 80g", brand: "JELSTAR", category: "Çikolata & Şekerleme", dailyScale: 200 },
+  { skuId: 610012, skuCode: "KONS-FAS-400G", skuName: "KONSERVEX Kuru Fasulye 400g", brand: "KONSERVEX", category: "Konserve & Bakliyat", dailyScale: 90 },
+  { skuId: 610013, skuCode: "ATIS-MIX-150G", skuName: "ATIŞTIRMALIK PL Karışık Kuruyemiş 150g", brand: "ATIŞTIRMALIK PL", category: "Atıştırmalık", dailyScale: 130 },
+  { skuId: 610014, skuCode: "CAY-SIYAH-500G", skuName: "ÇAY EXPRESS Siyah Çay 500g", brand: "ÇAY EXPRESS", category: "Çay & Sıcak İçecek", dailyScale: 45 },
 ];
 
 type Archetype = "critical" | "risk" | "watch" | "healthy" | "unknown";

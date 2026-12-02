@@ -313,7 +313,8 @@ export function TurkeyMapPolygon({ regions, basePath, locale = "tr" }: Props) {
             {translate(locale, "komuta.map.regions_with_sales", "{n}/8 bölgede satış var", { n: regionsWithData })}
           </span>
           <FinanceAgentLauncher
-            regions={regions.map((r) => ({
+            // Satışı olmayan bölge analiz edilecek bir şey sunmaz — seçiciye girmesin.
+            regions={regions.filter((r) => r.ciro > 0).map((r) => ({
               bolge: r.bolge,
               deltaPct: r.deltaPct,
             }))}
@@ -330,7 +331,7 @@ export function TurkeyMapPolygon({ regions, basePath, locale = "tr" }: Props) {
             <span className="dot" style={{ background: s.hex }} /> {s.label}
           </span>
         ))}
-        <span className="lg muted">{translate(locale, "komuta.map.polygon_hint", "İl polygon'una tıklayınca /map'e gider")}</span>
+        <span className="lg muted">{translate(locale, "komuta.map.polygon_hint", "İle tıklayınca satış haritasında açılır")}</span>
       </div>
 
       {/* Bölge bazlı detay — her klasik bölgenin Pernod şehirleri + satış.
@@ -338,13 +339,14 @@ export function TurkeyMapPolygon({ regions, basePath, locale = "tr" }: Props) {
       <details className="tmp-detail">
         <summary>
           🔍{" "}
-          {translate(locale, "komuta.map.debug_summary", "Bölge bazlı şehir kırılımı (debug · {n} klasik bölge)", {
-            n: regions.length,
+          {translate(locale, "komuta.map.debug_summary", "Bölge bazlı şehir kırılımı ({n} bölge)", {
+            n: regions.filter((r) => r.ciro > 0 || r.sehirler.length > 0).length,
           })}
         </summary>
         <div className="tmp-detail-grid">
           {regions
-            .slice()
+            // Satışı ve şehri olmayan bölge (ör. Kıbrıs) listede boş satır olarak durmasın.
+            .filter((r) => r.ciro > 0 || r.sehirler.length > 0)
             .sort((a, b) => b.ciro - a.ciro)
             .map((r) => (
               <div key={r.bolge} className="tmp-detail-row">
@@ -374,12 +376,6 @@ export function TurkeyMapPolygon({ regions, basePath, locale = "tr" }: Props) {
                 </span>
               </div>
             ))}
-        </div>
-        <div className="tmp-detail-note">
-          {translate(locale, "komuta.map.mapping_note", "Şehir → bölge eşlemesi")}{" "}
-          <code>data/geo/tr-province-region.json</code>
-          {" · "}
-          {translate(locale, "komuta.map.mapping_note_suffix", "/map sayfası ile aynı master.")}
         </div>
       </details>
 

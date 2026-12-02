@@ -146,7 +146,7 @@ type RawSahaBundle = {
 // Komuta haritası, Satış ve Saha ekranları aynı dist kimliklerini göstersin.
 const REGIONS = [
   "Marmara", "Ege", "Akdeniz", "İç Anadolu",
-  "Karadeniz", "Doğu Anadolu", "Güneydoğu Anadolu", "Kıbrıs",
+  "Karadeniz", "Doğu Anadolu", "Güneydoğu Anadolu", "Marmara", // Kıbrıs yerine Marmara — Cockpit modeliyle aynı (Kıbrıs satışı yok)
 ] as const;
 
 const DISTRIBUTOR_NAMES = [

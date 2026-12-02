@@ -110,7 +110,7 @@ const DEMO_DATE = "2026-07-31";
 // ve Satış Performansı ekranları aynı dist kimliklerini/isimlerini göstersin.
 const REGIONS = [
   "Marmara", "Ege", "Akdeniz", "İç Anadolu",
-  "Karadeniz", "Doğu Anadolu", "Güneydoğu Anadolu", "Kıbrıs",
+  "Karadeniz", "Doğu Anadolu", "Güneydoğu Anadolu", "Marmara", // Kıbrıs yerine Marmara — Cockpit modeliyle aynı (Kıbrıs satışı yok)
 ] as const;
 
 const DISTRIBUTOR_NAMES = [

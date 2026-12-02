@@ -25,6 +25,9 @@ import { fileURLToPath } from "node:url";
 import {
   getLocalDb,
   cachedRead,
+  demoCustomerPayment,
+  demoPaymentScore,
+  blendRiskWithPayment,
   type KomutaSnapshot,
   getTenantConfig,
   computeCustomerRiskScore,
@@ -255,6 +258,51 @@ function generateCompanyName(): string {
   return `${head} ${tail}`;
 }
 
+/**
+ * Müşteri pencere alanlarını son satış/ziyaret gün sayısıyla tutarlı kılar:
+ *   son30 (0..30g) · prev30 (31..60g) · t90 (0..90g) · ziyaret90 (0..90g).
+ */
+function normalizeCustomerWindows(c: Customer): void {
+  const dsl = c.daysSinceLastSale;
+  if (dsl === null) {
+    c.ciro30d = c.ciroPrev30d = c.ciroT90 = 0;
+    c.fatura30d = c.faturaPrev30d = c.faturaT90 = 0;
+    c.urunGrup30d = c.urunGrupPrev30d = 0;
+  } else {
+    if (dsl > 30) {
+      c.ciro30d = 0;
+      c.fatura30d = 0;
+      c.urunGrup30d = 0;
+    } else if (c.ciro30d > 0) {
+      c.fatura30d = Math.max(1, c.fatura30d);
+      c.urunGrup30d = Math.max(1, c.urunGrup30d);
+    }
+    if (dsl > 60) {
+      c.ciroPrev30d = 0;
+      c.faturaPrev30d = 0;
+      c.urunGrupPrev30d = 0;
+    } else if (dsl > 30 && c.ciroPrev30d <= 0) {
+      // Son satış 31..60g penceresinde → o pencerede ciro olmalı.
+      c.ciroPrev30d = Math.round(Math.max(c.ciroT90 * 0.4, c.ciroYoy30d * 0.3, 1500));
+      c.faturaPrev30d = Math.max(1, c.faturaPrev30d);
+      c.urunGrupPrev30d = Math.max(1, c.urunGrupPrev30d);
+    }
+    if (dsl > 90) {
+      c.ciroT90 = 0;
+      c.faturaT90 = 0;
+    } else {
+      c.ciroT90 = Math.max(c.ciroT90, c.ciro30d + c.ciroPrev30d);
+      c.faturaT90 = Math.max(c.faturaT90, c.fatura30d + c.faturaPrev30d, c.ciroT90 > 0 ? 1 : 0);
+    }
+    if (c.ciroPrev30d > 0) c.faturaPrev30d = Math.max(1, c.faturaPrev30d);
+  }
+  // has_sales = "son 30g'de satış var mı" (map.ts salesFilter sözleşmesi).
+  c.hasSales = c.ciro30d > 0;
+  const dlv = c.daysSinceLastVisit;
+  if (dlv === null || dlv > 90) c.ziyaret90d = 0;
+  else c.ziyaret90d = Math.max(1, c.ziyaret90d);
+}
+
 function generateCustomers(count: number): Customer[] {
   const customers: Customer[] = [];
   for (let i = 0; i < count; i++) {
@@ -459,6 +507,9 @@ function main() {
   // 1. Müşteri üret + risk skoru hesapla
   console.log("[seed-fmcg-demo] 2000 müşteri oluşturuluyor...");
   const customers = generateCustomers(2000);
+  // Tutarlılık: pencere değerleri son satış/ziyaret tarihleriyle çelişmesin
+  // (ör. "64 gün önce son satış" + son 30g cirosu > 0 olmasın). RNG'ye dokunmaz.
+  for (const c of customers) normalizeCustomerWindows(c);
   // Harita "Son 30g ciro" toplamı = portföyün 30g net cirosu (Cockpit/Yönetim ile
   // aynı). Tüm ciro alanları aynı oranla ölçeklenir → risk skoru oranları değişmez.
   const ciroScale = DEMO_TOTAL_NET / customers.reduce((a, c) => a + c.ciro30d, 0);
@@ -603,6 +654,46 @@ function main() {
       for (const c of customers) if (c.bolge === r.bolge) c.ciroYoy30d *= factor;
     }
   }
+
+  // Risk skorunu SON veriyle (YoY kalibrasyonu sonrası) ve ödeme bileşeniyle
+  // yeniden yaz: müşteri modalı ödeme bileşenini tahsilattan display-time
+  // ekler (demoCustomerPayment ile aynı profil) → harita rengi, modal başlığı
+  // ve Risk Skoru paneli aynı skoru gösterir.
+  const updateRisk = db.prepare(
+    `UPDATE map_customers SET risk_tier = @riskTier, risk_score = @riskScore,
+       risk_tier_v2 = @riskTierV2, risk_components = @riskComponents, risk_reasons = @riskReasons
+     WHERE id = @id`,
+  );
+  db.transaction(() => {
+    for (const c of customers) {
+      const base = computeCustomerRiskScore({
+        ciro30: c.ciro30d,
+        ciroPrev30: c.ciroPrev30d,
+        ciroT90: c.ciroT90,
+        ciroYoy30d: c.ciroYoy30d,
+        fatura30: c.fatura30d,
+        faturaPrev30: c.faturaPrev30d,
+        faturaT90: c.faturaT90,
+        urunGrup30: c.urunGrup30d,
+        urunGrupPrev30: c.urunGrupPrev30d,
+        ziyaret90: c.ziyaret90d,
+        daysSinceLastSale: c.daysSinceLastSale,
+        daysSinceLastVisit: c.daysSinceLastVisit,
+      });
+      const pay = demoCustomerPayment(c.id, c.ciro30d, c.ciroPrev30d);
+      const risk = blendRiskWithPayment(base, demoPaymentScore(c.ciro30d, pay));
+      const legacy: RiskTier =
+        risk.tier === "critical" ? "high" : risk.tier === "risk" ? "medium" : risk.tier === "watch" ? "low" : "active";
+      updateRisk.run({
+        id: c.id,
+        riskTier: legacy,
+        riskScore: risk.score,
+        riskTierV2: risk.tier,
+        riskComponents: JSON.stringify(risk.components),
+        riskReasons: JSON.stringify(risk.reasons),
+      });
+    }
+  })();
 
   // Diğer 8 v3 ekranı için pre-baked snapshot cache'leri (satış, marka,
   // segment, stok, saha, aktivasyon, iskonto, yönetim). Her biri kendi

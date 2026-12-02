@@ -136,7 +136,7 @@ const DISTRIBUTOR_NAMES = [
 // tools/seed-fmcg-demo.ts REGION_COLORS ile aynı 8 coğrafi bölge.
 const REGIONS = [
   "Marmara", "Ege", "Akdeniz", "İç Anadolu",
-  "Karadeniz", "Doğu Anadolu", "Güneydoğu Anadolu", "Kıbrıs",
+  "Karadeniz", "Doğu Anadolu", "Güneydoğu Anadolu", "Marmara", // Kıbrıs yerine Marmara — Cockpit modeliyle aynı (Kıbrıs satışı yok)
 ] as const;
 
 // tools/demo-seed/iskonto.ts BRANDS ile birebir — marka katkı paneli aynı

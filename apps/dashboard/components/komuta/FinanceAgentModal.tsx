@@ -1322,7 +1322,7 @@ function HeroSentence({
           fontWeight: 700,
         }}
       >
-        Hikâye
+        {translate(locale, "komuta.fa.story", "Hikâye")}
       </div>
       <div
         style={{

@@ -30,6 +30,14 @@ import {
   fmtTl,
 } from "./customer-data.js";
 
+/** Türkçe "da/de" bağlacı — son ünlüye göre (kalın: a ı o u → "da", ince → "de"). */
+function trDaDe(word: string): string {
+  const vowels = word.toLocaleLowerCase("tr").match(/[aıoueiöü]/g);
+  const last = vowels?.[vowels.length - 1];
+  return last && "aıou".includes(last) ? "da" : "de";
+}
+
+
 /** Takvim olay adlarının EN karşılıkları (data/calendar/tr-2026.json). */
 const EVENT_NAME_EN: Record<string, string> = {
   "Yılbaşı": "New Year's Day",
@@ -234,7 +242,7 @@ function buildBrief(
     parts.push(
       isEn
         ? `${d.urunGrubu} has also been dropped for ${d.daysSinceLast} days (previously ${fmtTl(d.baselineCiro, locale)}).`
-        : `${d.urunGrubu} da ${d.daysSinceLast} gündür alınmıyor (eskiden ${fmtTl(d.baselineCiro, locale)}).`,
+        : `${d.urunGrubu} ${trDaDe(d.urunGrubu)} ${d.daysSinceLast} gündür alınmıyor (eskiden ${fmtTl(d.baselineCiro, locale)}).`,
     );
   }
   const c = s.cohort[0];

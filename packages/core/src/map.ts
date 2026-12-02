@@ -1,3 +1,4 @@
+import { demoCustomerPayment } from "./demo/customer-payment.js";
 import { runReadOnly } from "./db.js";
 import { sqlNow } from "./now.js";
 import { cachedClear, withCache } from "./cache.js";
@@ -1875,13 +1876,14 @@ function loadCustomerDetailFromMirror(id: number, _days: number): CustomerDetail
   const db = getLocalDb(resolveDemoRepoRoot());
   const row = db
     .prepare(
-      `SELECT ciro_30d, fatura_30d, ziyaret_90d,
+      `SELECT ciro_30d, ciro_prev_30d, fatura_30d, ziyaret_90d,
               days_since_last_sale, days_since_last_visit
        FROM map_customers WHERE id = ?`,
     )
     .get(id) as
     | {
         ciro_30d: number | null;
+        ciro_prev_30d: number | null;
         fatura_30d: number | null;
         ziyaret_90d: number | null;
         days_since_last_sale: number | null;
@@ -1895,21 +1897,27 @@ function loadCustomerDetailFromMirror(id: number, _days: number): CustomerDetail
 
   const ciro30 = row.ciro_30d ?? 0;
   const fatura30 = row.fatura_30d ?? 0;
-  // ziyaret_90d 90 günlük; 30g penceresine indir.
-  const ziyaret30 = Math.round((row.ziyaret_90d ?? 0) / 3);
-  const rutIciZiyaret = Math.floor(ziyaret30 * 0.8);
+  // ziyaret_90d 90 günlük; 30g penceresine indir. Son ziyaret 30 günden
+  // eskiyse 30g penceresinde ziyaret yoktur (tarih ile sayı çelişmesin).
+  const lastVisit = row.days_since_last_visit;
+  const ziyaret30 =
+    lastVisit !== null && lastVisit <= 30 ? Math.max(1, Math.round((row.ziyaret_90d ?? 0) / 3)) : 0;
+  const rutIciZiyaret = Math.round(ziyaret30 * 0.8);
   const rutDisiZiyaret = ziyaret30 - rutIciZiyaret;
 
-  // Tahsilat dağılımı — TR bakkal/market default tipik kompozisyon.
-  const tahsilatNakit = Math.round(ciro30 * 0.6);
-  const tahsilatCek = Math.round(ciro30 * 0.25);
-  const tahsilatSenet = Math.round(ciro30 * 0.1);
-  const tahsilatKK = Math.round(ciro30 * 0.05);
+  // Tahsilat — müşteriye özgü deterministik profil; seed saklanan risk
+  // skorunu aynı fonksiyonla hesaplar (bkz. demo/customer-payment.ts).
+  const { tahsilatNakit, tahsilatCek, tahsilatSenet, tahsilatKK } = demoCustomerPayment(
+    id,
+    ciro30,
+    row.ciro_prev_30d ?? 0,
+  );
 
-  // Belge sayıları: her ziyaret bir fatura + irsaliye, yarısında ek sipariş.
-  const ziyaretFaturaSayisi = ziyaret30;
-  const ziyaretIrsaliyeSayisi = ziyaret30;
-  const ziyaretSiparisSayisi = Math.round(ziyaret30 * 0.5);
+  // Sahada belge: ziyarette kesilen fatura/irsaliye son 30g fatura sayısını
+  // aşamaz; satışı olmayan müşteride sahada sipariş de yok.
+  const ziyaretFaturaSayisi = Math.min(ziyaret30, fatura30);
+  const ziyaretIrsaliyeSayisi = ziyaretFaturaSayisi;
+  const ziyaretSiparisSayisi = ciro30 > 0 ? Math.max(ziyaretFaturaSayisi > 0 ? 1 : 0, Math.round(ziyaret30 * 0.5)) : 0;
 
   // Tarihler — gün sayısı DEMO_DATE (yoksa currentDate()) anchor'ından geri sayılır.
   const today = demoTodayIso();

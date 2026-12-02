@@ -643,7 +643,8 @@ function TurkeyMap({ regions }: { regions: KomutaRegionRow[] }) {
             {unplaced.length > 0 && ` · ${unplaced.length} liste dışı`}
           </span>
           <FinanceAgentLauncher
-            regions={regions.map((r) => ({
+            // Satışı olmayan bölge analiz edilecek bir şey sunmaz — seçiciye girmesin.
+            regions={regions.filter((r) => r.ciro > 0).map((r) => ({
               bolge: r.bolge,
               deltaPct: r.deltaPct,
             }))}
